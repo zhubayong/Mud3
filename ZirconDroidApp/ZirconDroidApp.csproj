@@ -1,0 +1,67 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0-android</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <Nullable>disable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <SupportedOSPlatformVersion>26</SupportedOSPlatformVersion>
+    <AndroidApplication>true</AndroidApplication>
+    <AndroidManifest>Properties\AndroidManifest.xml</AndroidManifest>
+    <ApplicationId>com.strata.mud3</ApplicationId>
+    <NoWarn>CA1416;CS0618;SYSLIB0051</NoWarn>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <JavaInterOpAllowed>true</JavaInterOpAllowed>
+    <!-- 关键：Debug 默认 EmbedAssembliesIntoApk=False（快速部署），独立安装的 APK 会因缺少托管程序集闪退 -->
+    <EmbedAssembliesIntoApk>true</EmbedAssembliesIntoApk>
+    <!-- .NET 10 Android 的 marshal-methods 生成器存在回归：Release 构建会生成错误的
+         __mm_wrapper 签名，导致 JNI native method（如 n_onCreate）未注册，启动即
+         UnsatisfiedLinkError。关闭后改由运行时动态注册。 -->
+    <AndroidEnableMarshalMethods>false</AndroidEnableMarshalMethods>
+  </PropertyGroup>
+
+  <!-- Release 正式签名：证书与密码都放在源码目录之外（D:\Mud3_Source\Keys），
+       密码用 file: 前缀从 pass.txt 读取，避免明文进入工程文件与构建日志。 -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <AndroidKeyStore>true</AndroidKeyStore>
+    <AndroidSigningKeyStore>D:\Mud3_Source\Keys\mud3-release.jks</AndroidSigningKeyStore>
+    <AndroidSigningKeyAlias>mud3</AndroidSigningKeyAlias>
+    <AndroidSigningStorePass>file:D:\Mud3_Source\Keys\pass.txt</AndroidSigningStorePass>
+    <AndroidSigningKeyPass>file:D:\Mud3_Source\Keys\pass.txt</AndroidSigningKeyPass>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="MainActivity.cs" />
+    <Compile Include="AndroidHost.cs" />
+    <Compile Include="MobileHud.cs" />
+    <Compile Include="DataBootstrap.cs" />
+    <Compile Include="Updater.cs" />
+    <Compile Include="UpdateUrlHelper.cs" />
+    <Compile Include="InstallResultReceiver.cs" />
+    <Compile Include="D:\Mud3_Source\Strata-Qwen-buddy\Mud3-2027-交付-0-2期-DSH-261111\Zircon_source - add_python\Zircon\Client\**\*.cs"
+             Exclude="D:\Mud3_Source\Strata-Qwen-buddy\Mud3-2027-交付-0-2期-DSH-261111\Zircon_source - add_python\Zircon\Client\Properties\**;D:\Mud3_Source\Strata-Qwen-buddy\Mud3-2027-交付-0-2期-DSH-261111\Zircon_source - add_python\Zircon\Client\obj\**;D:\Mud3_Source\Strata-Qwen-buddy\Mud3-2027-交付-0-2期-DSH-261111\Zircon_source - add_python\Zircon\Client\bin\**;D:\Mud3_Source\Strata-Qwen-buddy\Mud3-2027-交付-0-2期-DSH-261111\Zircon_source - add_python\Zircon\Client\Program.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- autologin.txt 里是明文测试账号密码，不能打进交付包：
+         否则客户装上去会直接登录到我们的测试号。
+         本机调试仍可用：设备 files/autologin.txt 优先级更高，PrepareFiles 也只在文件不存在时才解包。 -->
+    <AndroidAsset Include="Assets\**\*" Exclude="Assets\autologin.txt" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="D:\Mud3_Source\Strata-Qwen-buddy\Mud3-2027-交付-0-2期-DSH-261111\Zircon_source - add_python\Zircon\LibraryCore\LibraryCore.csproj" />
+    <ProjectReference Include="D:\Mud3_Source\Strata-Qwen-buddy\Mud3-2027-交付-0-2期-DSH-261111\Zircon_source - add_python\Zircon\RenderingCore\RenderingCore.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+    <PackageReference Include="SharpDX" Version="4.2.0" />
+    <PackageReference Include="SharpDX.DirectSound" Version="4.2.0" />
+    <PackageReference Include="NAudio" Version="2.2.1" />
+    <PackageReference Include="NAudio.Vorbis" Version="1.5.0" />
+    <PackageReference Include="System.Runtime.Serialization.Formatters" Version="10.0.6" />
+    <PackageReference Include="Sentry" Version="4.13.0" />
+  </ItemGroup>
+
+</Project>
