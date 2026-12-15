@@ -5,11 +5,11 @@ Android 客户端（`com.strata.mud3`）的独立源码仓库。本仓库由 `D:
 ## 1. 来源追溯
 
 - 复制日期（T0）：`2026-12-15T13:44:45.3849850+08:00`
-- 源目录没有 Git 仓库，因此**无源 commit** 可引用；本仓库提交①是原样复制快照。
-- 提交①（原样复制）：`71185b2` — `import: verbatim copy of Android client sources (ZDApp + SQ Zircon Client/LibraryCore/RenderingCore)`
-- 复制文件数：323 个（29,470,151 字节），详见 `tools\ImportMap.ps1`。
+- 源目录没有 Git 仓库，因此**无源 commit** 可引用；本仓库提交①是源码快照（含明文凭据的 `autologin.txt.sample` 已被排除，未进入 Git 历史）。
+- 提交①（源码快照）：`a726296` — `import: verbatim copy of Android client sources (ZDApp + SQ Zircon Client/LibraryCore/RenderingCore)`
+- 复制文件数：322 个（29,470,125 字节），详见 `tools\ImportMap.ps1`。
 - C1~C8 源绝对路径：
-  - C1（ZDAPP 根目录白名单，12 个文件）：`D:\Mud3_Source\ZDApp`
+  - C1（ZDAPP 根目录白名单，11 个文件）：`D:\Mud3_Source\ZDApp`
   - C2：`D:\Mud3_Source\ZDApp\Properties`
   - C3：`D:\Mud3_Source\ZDApp\Assets`
   - C4：`D:\Mud3_Source\ZDApp\paycode_real`
@@ -57,11 +57,12 @@ $env:JAVA_HOME='C:\Program Files (x86)\Android\openjdk\jdk-17.0.14'; $env:ANDROI
 
 - `ZDApp\Assets-Backup\`：约 190 MB 的 `.Zl` 备份，不在 `AndroidAsset Include="Assets\**\*"` 范围内，不是编译输入。
 - `ZDApp` 根目录的调试杂物：`*.log`、`*.png`、`*.py`、`applog_v14.txt`、`soak_perf.txt`、`enter.txt`、`gm_enter.txt`、`server.txt`、`gm_autologin.txt` 等；其中测试账号/调试开关属敏感信息。
+- `ZirconDroidApp\autologin.txt.sample`：原文件含明文测试账号和密码，严禁入库；已从导入清单和 Git 历史中移除，并由 `.gitignore` 忽略。
 - `SQZ\Client\Client.csproj`：Windows 桌面工程，其 `OutputPath` 会写到仓库之外，且本仓库不编译桌面客户端。
 - 所有 `*.bak*` 备份文件（如 `Client\Scenes\GameScene.cs.bak-loc`、`LibraryCore\Enum.cs.bak-loc`）。
 - 签名证书与 `pass.txt`（只放在仓库外 `D:\Mud3_Source\Keys`）。
 - 复制范围之外的其他工程（Server、Launcher、PatchManager、LibraryEditor、Components、Tests 等）与 WB 主树。
-- 注意：`ZirconDroidApp\paycode_real\`、`ZirconDroidApp\paycode_src\` 中的收款码图片，以及 `ZirconDroidApp\Assets\Data\Users.db`、`System.db` 等数据库文件已按要求入库；**推送任何远程仓库前需评估收款码与数据库文件**。
+- 注意：`ZirconDroidApp\paycode_real\`、`ZirconDroidApp\paycode_src\` 中的收款码图片，以及 `ZirconDroidApp\Assets\Data\Users.db`、`System.db` 等数据库文件已按要求入库；本仓库为公开仓库，请确认这些资源可公开，并勿提交真实用户数据或明文凭据。
 
 ## 6. 维护说明
 

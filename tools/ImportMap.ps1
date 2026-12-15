@@ -48,10 +48,11 @@ function Get-Mud3ImportFileList {
     $all = New-Object System.Collections.Generic.List[object]
 
     # C1: ZDAPP 根目录白名单
+    # autologin.txt.sample 含明文测试凭据，禁止复制入库（见 .gitignore）
     $c1 = @(
         'AndroidHost.cs', 'DataBootstrap.cs', 'InstallResultReceiver.cs', 'MainActivity.cs',
         'MobileHud.cs', 'Updater.cs', 'UpdateUrlHelper.cs', 'ZirconDroidApp.csproj',
-        'rebuild.sh', 'autologin.txt.sample', 'download.intra.json', 'download.relay.json'
+        'rebuild.sh', 'download.intra.json', 'download.relay.json'
     )
     foreach ($name in $c1) {
         $src = Join-Path $zdRoot $name
