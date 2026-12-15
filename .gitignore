@@ -8,6 +8,7 @@ obj/
 # 测试账号 / 调试开关（明文凭据，严禁入库）
 autologin.txt
 autologin.txt.sample
+newaccount.txt
 gm_autologin.txt
 server.txt
 enter.txt

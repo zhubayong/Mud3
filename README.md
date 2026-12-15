@@ -5,8 +5,8 @@ Android 客户端（`com.strata.mud3`）的独立源码仓库。本仓库由 `D:
 ## 1. 来源追溯
 
 - 复制日期（T0）：`2026-12-15T13:44:45.3849850+08:00`
-- 源目录没有 Git 仓库，因此**无源 commit** 可引用；本仓库提交①是源码快照（含明文凭据的 `autologin.txt.sample` 已被排除，未进入 Git 历史）。
-- 提交①（源码快照）：`a726296` — `import: verbatim copy of Android client sources (ZDApp + SQ Zircon Client/LibraryCore/RenderingCore)`
+- 源目录没有 Git 仓库，因此**无源 commit** 可引用；本仓库提交①是源码快照。为安全起见，入库前已排除含明文测试账号的 `autologin.txt.sample`，并清除了 `AndroidHost.cs` 中测试钩子的默认明文密码。
+- 提交①（源码快照）：`f389834` — `import: verbatim copy of Android client sources (ZDApp + SQ Zircon Client/LibraryCore/RenderingCore)`
 - 复制文件数：322 个（29,470,125 字节），详见 `tools\ImportMap.ps1`。
 - C1~C8 源绝对路径：
   - C1（ZDAPP 根目录白名单，11 个文件）：`D:\Mud3_Source\ZDApp`
@@ -58,6 +58,7 @@ $env:JAVA_HOME='C:\Program Files (x86)\Android\openjdk\jdk-17.0.14'; $env:ANDROI
 - `ZDApp\Assets-Backup\`：约 190 MB 的 `.Zl` 备份，不在 `AndroidAsset Include="Assets\**\*"` 范围内，不是编译输入。
 - `ZDApp` 根目录的调试杂物：`*.log`、`*.png`、`*.py`、`applog_v14.txt`、`soak_perf.txt`、`enter.txt`、`gm_enter.txt`、`server.txt`、`gm_autologin.txt` 等；其中测试账号/调试开关属敏感信息。
 - `ZirconDroidApp\autologin.txt.sample`：原文件含明文测试账号和密码，严禁入库；已从导入清单和 Git 历史中移除，并由 `.gitignore` 忽略。
+- `ZirconDroidApp\AndroidHost.cs` 的 `newaccount.txt` 测试钩子：默认密码已清空为 `string.Empty`，测试密码只能由设备上的 `files/newaccount.txt` 提供。
 - `SQZ\Client\Client.csproj`：Windows 桌面工程，其 `OutputPath` 会写到仓库之外，且本仓库不编译桌面客户端。
 - 所有 `*.bak*` 备份文件（如 `Client\Scenes\GameScene.cs.bak-loc`、`LibraryCore\Enum.cs.bak-loc`）。
 - 签名证书与 `pass.txt`（只放在仓库外 `D:\Mud3_Source\Keys`）。
@@ -75,5 +76,5 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\Verify-Import.ps1
 ```
 
 - 注意：`Import-FromSource.ps1 -Force` 会先删除本仓库内的 `ZirconDroidApp\`、`Client\`、`LibraryCore\`、`RenderingCore\` 四个目录再重新复制，**会覆盖这四个目录中的本地修改**。
-- 为避免重新导入把仓库内的相对路径/签名覆盖改回源文件的绝对路径，`Import-FromSource.ps1 -Force` 会在删除前先把 `$Mud3AllowedModified`（即 `ZirconDroidApp\ZirconDroidApp.csproj`）的仓库内版本备份到临时目录，复制结束后原样恢复并输出 `RESTORED_MODIFIED ZirconDroidApp\ZirconDroidApp.csproj`。
-- `Verify-Import.ps1` 逐文件比对源与复制件的 SHA256；唯一允许与源不同的是 `ZirconDroidApp\ZirconDroidApp.csproj`（仓库内相对路径与签名属性覆盖），并断言该文件包含 `..\Client\**\*.cs`、`..\LibraryCore\LibraryCore.csproj`、`..\RenderingCore\RenderingCore.csproj` 且不含 `Mud3_Source\Strata-Qwen-buddy` / `Mud3_Source\ZDApp`；断言不通过会输出 `NEEDS_MODIFICATION` 并以非 0 退出。
+- 为避免重新导入把仓库内的相对路径/签名覆盖改回源文件的绝对路径，并避免重新带入测试钩子的默认明文密码，`Import-FromSource.ps1 -Force` 会在删除前先把 `$Mud3AllowedModified`（即 `ZirconDroidApp\ZirconDroidApp.csproj` 与 `ZirconDroidApp\AndroidHost.cs`）的仓库内版本备份到临时目录，复制结束后原样恢复并逐个输出 `RESTORED_MODIFIED`。
+- `Verify-Import.ps1` 逐文件比对源与复制件的 SHA256；允许与源不同的是 `ZirconDroidApp\ZirconDroidApp.csproj`（仓库内相对路径与签名属性覆盖）和 `ZirconDroidApp\AndroidHost.cs`（测试钩子默认密码脱敏）。前者断言包含 `..\Client\**\*.cs`、`..\LibraryCore\LibraryCore.csproj`、`..\RenderingCore\RenderingCore.csproj` 且不含 `Mud3_Source\Strata-Qwen-buddy` / `Mud3_Source\ZDApp`；后者断言 `_newAccountPassword = string.Empty;` 且不存在非空默认密码。断言不通过会输出 `NEEDS_MODIFICATION` 并以非 0 退出。

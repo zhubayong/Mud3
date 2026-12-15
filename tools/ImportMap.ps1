@@ -9,7 +9,8 @@ $script:Mud3DefaultZdAppRoot  = 'D:\Mud3_Source\ZDApp'
 $script:Mud3DefaultZirconRoot = 'D:\Mud3_Source\Strata-Qwen-buddy\Mud3-2027-交付-0-2期-DSH-261111\Zircon_source - add_python\Zircon'
 
 # 复制后允许与源不一致的文件（REPO 相对路径，反斜杠分隔）
-$script:Mud3AllowedModified = @('ZirconDroidApp\ZirconDroidApp.csproj')
+# csproj 使用相对路径/签名覆盖；AndroidHost.cs 移除测试钩子的默认明文密码
+$script:Mud3AllowedModified = @('ZirconDroidApp\ZirconDroidApp.csproj', 'ZirconDroidApp\AndroidHost.cs')
 
 function Get-Mud3FullPath {
     param([Parameter(Mandatory)][string]$Path)

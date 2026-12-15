@@ -1,7 +1,7 @@
 ﻿#requires -Version 5.1
 <#
   Verify-Import.ps1 - 逐文件 SHA256 比对源与复制件，检查导入目录中没有清单之外的 EXTRA 文件，
-  并对唯一允许修改的文件 ZirconDroidApp\ZirconDroidApp.csproj 做必须/禁止内容断言。
+  并对允许修改的文件 ZirconDroidApp\ZirconDroidApp.csproj、ZirconDroidApp\AndroidHost.cs 做必须/禁止内容断言。
 #>
 param(
     [string]$ZdAppRoot  = '',
@@ -57,11 +57,20 @@ foreach ($f in $files) {
         else {
             try {
                 $content = [System.IO.File]::ReadAllText($dest, [System.Text.Encoding]::UTF8)
-                foreach ($marker in @('..\Client\**\*.cs', '..\LibraryCore\LibraryCore.csproj', '..\RenderingCore\RenderingCore.csproj')) {
-                    if ($content.IndexOf($marker, [System.StringComparison]::Ordinal) -lt 0) { $contentOk = $false }
+                if ($f.DestRel -ieq 'ZirconDroidApp\ZirconDroidApp.csproj') {
+                    foreach ($marker in @('..\Client\**\*.cs', '..\LibraryCore\LibraryCore.csproj', '..\RenderingCore\RenderingCore.csproj')) {
+                        if ($content.IndexOf($marker, [System.StringComparison]::Ordinal) -lt 0) { $contentOk = $false }
+                    }
+                    foreach ($marker in @('Mud3_Source\Strata-Qwen-buddy', 'Mud3_Source\ZDApp')) {
+                        if ($content.IndexOf($marker, [System.StringComparison]::OrdinalIgnoreCase) -ge 0) { $contentOk = $false }
+                    }
                 }
-                foreach ($marker in @('Mud3_Source\Strata-Qwen-buddy', 'Mud3_Source\ZDApp')) {
-                    if ($content.IndexOf($marker, [System.StringComparison]::OrdinalIgnoreCase) -ge 0) { $contentOk = $false }
+                elseif ($f.DestRel -ieq 'ZirconDroidApp\AndroidHost.cs') {
+                    if ($content.IndexOf('_newAccountPassword = string.Empty;', [System.StringComparison]::Ordinal) -lt 0) { $contentOk = $false }
+                    if ($content -match '_newAccountPassword\s*=\s*"[^"]+"') { $contentOk = $false }
+                }
+                else {
+                    $contentOk = $false
                 }
             }
             catch {
