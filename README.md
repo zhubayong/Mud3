@@ -39,7 +39,7 @@ $env:JAVA_HOME='C:\Program Files (x86)\Android\openjdk\jdk-17.0.14'; $env:ANDROI
 - 证书（`*.jks`、`*.keystore`）与 `pass.txt` 不入库，已由 `.gitignore` 忽略。
 
 
-## 6. 维护说明
+## 4. 维护说明
 
 - 本仓库与 `ZDAPP` / `SQZ` / WB 主树**无自动同步**；原目录与复制件从此各自独立演进。
 - 如需重新导入（Windows PowerShell 5.1）：
@@ -49,7 +49,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\Import-FromSource.ps
 powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\Verify-Import.ps1
 ```
 
-## 测试服务
+## 5. 测试服务
 
 繁体测试请访问
 ```
