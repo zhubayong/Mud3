@@ -1,0 +1,18 @@
+# 构建产物
+bin/
+obj/
+.vs/
+*.user
+*.log
+
+# 测试账号 / 调试开关（明文凭据，严禁入库）
+autologin.txt
+gm_autologin.txt
+server.txt
+enter.txt
+gm_enter.txt
+
+# 签名材料（证书与密码只放仓库外 D:\Mud3_Source\Keys）
+*.jks
+*.keystore
+pass.txt

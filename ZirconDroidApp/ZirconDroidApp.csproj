@@ -20,14 +20,17 @@
     <AndroidEnableMarshalMethods>false</AndroidEnableMarshalMethods>
   </PropertyGroup>
 
-  <!-- Release 正式签名：证书与密码都放在源码目录之外（D:\Mud3_Source\Keys），
-       密码用 file: 前缀从 pass.txt 读取，避免明文进入工程文件与构建日志。 -->
+  <!-- Release 正式签名：证书与密码都放在仓库之外，默认仍指向 D:\Mud3_Source\Keys；
+       可用同名 MSBuild 属性或环境变量 Mud3SigningKeyStore / Mud3SigningPassFile 覆盖。
+       密码用 file: 前缀从文件读取，避免明文进入工程文件与构建日志。 -->
   <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <Mud3SigningKeyStore Condition="'$(Mud3SigningKeyStore)' == ''">D:\Mud3_Source\Keys\mud3-release.jks</Mud3SigningKeyStore>
+    <Mud3SigningPassFile Condition="'$(Mud3SigningPassFile)' == ''">D:\Mud3_Source\Keys\pass.txt</Mud3SigningPassFile>
     <AndroidKeyStore>true</AndroidKeyStore>
-    <AndroidSigningKeyStore>D:\Mud3_Source\Keys\mud3-release.jks</AndroidSigningKeyStore>
+    <AndroidSigningKeyStore>$(Mud3SigningKeyStore)</AndroidSigningKeyStore>
     <AndroidSigningKeyAlias>mud3</AndroidSigningKeyAlias>
-    <AndroidSigningStorePass>file:D:\Mud3_Source\Keys\pass.txt</AndroidSigningStorePass>
-    <AndroidSigningKeyPass>file:D:\Mud3_Source\Keys\pass.txt</AndroidSigningKeyPass>
+    <AndroidSigningStorePass>file:$(Mud3SigningPassFile)</AndroidSigningStorePass>
+    <AndroidSigningKeyPass>file:$(Mud3SigningPassFile)</AndroidSigningKeyPass>
   </PropertyGroup>
 
   <ItemGroup>
@@ -38,8 +41,8 @@
     <Compile Include="Updater.cs" />
     <Compile Include="UpdateUrlHelper.cs" />
     <Compile Include="InstallResultReceiver.cs" />
-    <Compile Include="D:\Mud3_Source\Strata-Qwen-buddy\Mud3-2027-交付-0-2期-DSH-261111\Zircon_source - add_python\Zircon\Client\**\*.cs"
-             Exclude="D:\Mud3_Source\Strata-Qwen-buddy\Mud3-2027-交付-0-2期-DSH-261111\Zircon_source - add_python\Zircon\Client\Properties\**;D:\Mud3_Source\Strata-Qwen-buddy\Mud3-2027-交付-0-2期-DSH-261111\Zircon_source - add_python\Zircon\Client\obj\**;D:\Mud3_Source\Strata-Qwen-buddy\Mud3-2027-交付-0-2期-DSH-261111\Zircon_source - add_python\Zircon\Client\bin\**;D:\Mud3_Source\Strata-Qwen-buddy\Mud3-2027-交付-0-2期-DSH-261111\Zircon_source - add_python\Zircon\Client\Program.cs" />
+    <Compile Include="..\Client\**\*.cs"
+             Exclude="..\Client\Properties\**;..\Client\obj\**;..\Client\bin\**;..\Client\Program.cs" />
   </ItemGroup>
 
   <ItemGroup>
@@ -50,8 +53,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="D:\Mud3_Source\Strata-Qwen-buddy\Mud3-2027-交付-0-2期-DSH-261111\Zircon_source - add_python\Zircon\LibraryCore\LibraryCore.csproj" />
-    <ProjectReference Include="D:\Mud3_Source\Strata-Qwen-buddy\Mud3-2027-交付-0-2期-DSH-261111\Zircon_source - add_python\Zircon\RenderingCore\RenderingCore.csproj" />
+    <ProjectReference Include="..\LibraryCore\LibraryCore.csproj" />
+    <ProjectReference Include="..\RenderingCore\RenderingCore.csproj" />
   </ItemGroup>
 
   <ItemGroup>

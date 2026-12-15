@@ -1,0 +1,12 @@
+# 逐字节保真：禁止任何换行转换
+* -text
+
+# 二进制：禁止文本 diff
+*.db    binary
+*.zl2   binary
+*.Zl    binary
+*.dll   binary
+*.png   binary
+*.bmp   binary
+*.spv   binary
+*.ico   binary
