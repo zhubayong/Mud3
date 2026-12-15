@@ -49,3 +49,16 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\Import-FromSource.ps
 powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\Verify-Import.ps1
 ```
 
+## 测试服务
+
+繁体测试请访问
+```
+www.mud3.asia
+```
+简体测试请访问
+```
+www.mud3asia.com
+```
+
+
+
