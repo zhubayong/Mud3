@@ -2530,6 +2530,94 @@ namespace Client.Models
                         Frames[frame.Key] = frame.Value;
 
                     break;
+                case MonsterImage.GardenSoldier:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_38, out BodyLibrary);
+                    BodyShape = 0;
+
+                    foreach (KeyValuePair<MirAnimation, Frame> frame in FrameSet.GardenSoldier)
+                        Frames[frame.Key] = frame.Value;
+
+                    break;
+                case MonsterImage.GardenDefender:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_38, out BodyLibrary);
+                    BodyShape = 1;
+
+                    foreach (KeyValuePair<MirAnimation, Frame> frame in FrameSet.GardenDefender)
+                        Frames[frame.Key] = frame.Value;
+
+                    break;
+                case MonsterImage.RedBlossom:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_38, out BodyLibrary);
+                    BodyShape = 2;
+
+                    foreach (KeyValuePair<MirAnimation, Frame> frame in FrameSet.RedBlossom)
+                        Frames[frame.Key] = frame.Value;
+
+                    break;
+                case MonsterImage.BlueBlossom:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_38, out BodyLibrary);
+                    BodyShape = 3;
+
+                    foreach (KeyValuePair<MirAnimation, Frame> frame in FrameSet.BlueBlossom)
+                        Frames[frame.Key] = frame.Value;
+
+                    break;
+                case MonsterImage.FireBird:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_38, out BodyLibrary);
+                    BodyShape = 4;
+
+                    foreach (KeyValuePair<MirAnimation, Frame> frame in FrameSet.FireBird)
+                        Frames[frame.Key] = frame.Value;
+
+                    break;
+                case MonsterImage.RedGorilla:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_38, out BodyLibrary);
+                    BodyShape = 5;
+
+                    foreach (KeyValuePair<MirAnimation, Frame> frame in FrameSet.RedGorilla)
+                        Frames[frame.Key] = frame.Value;
+
+                    break;
+                case MonsterImage.BlueGorilla:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_38, out BodyLibrary);
+                    BodyShape = 6;
+
+                    foreach (KeyValuePair<MirAnimation, Frame> frame in FrameSet.BlueGorilla)
+                        Frames[frame.Key] = frame.Value;
+
+                    break;
+                case MonsterImage.Blossom:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_38, out BodyLibrary);
+                    BodyShape = 7;
+
+                    foreach (KeyValuePair<MirAnimation, Frame> frame in FrameSet.Blossom)
+                        Frames[frame.Key] = frame.Value;
+
+                    break;
+                case MonsterImage.BlueBird:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_38, out BodyLibrary);
+                    BodyShape = 8;
+
+                    foreach (KeyValuePair<MirAnimation, Frame> frame in FrameSet.FireBird)
+                        Frames[frame.Key] = frame.Value;
+
+                    break;
+                case MonsterImage.TaoyuanMushroom:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_39, out BodyLibrary);
+                    BodyShape = 8;
+
+                    foreach (KeyValuePair<MirAnimation, Frame> frame in FrameSet.TaoyuanMushroom)
+                        Frames[frame.Key] = frame.Value;
+
+                    break;
+                case MonsterImage.TaoyuanGreenBall:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_46, out BodyLibrary);
+                    BodyShape = 2;
+
+                    foreach (KeyValuePair<MirAnimation, Frame> frame in FrameSet.TaoyuanGreenBall)
+                        Frames[frame.Key] = frame.Value;
+
+                    break;
                 default:
                     CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_1, out BodyLibrary);
                     BodyShape = 0;

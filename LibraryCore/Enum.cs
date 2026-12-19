@@ -1321,15 +1321,15 @@ namespace Library
         //NF_CursedSlave3 = 378,
         //NF_PoisonousGolem = 379,
 
-        //NF_GardenSoldier = 380,
-        //NF_GardenDefender = 381,
-        //NF_RedBlossom = 382,
-        //NF_BlueBlossom = 383,
-        //NF_FireBird = 384,
-        //NF_BlueGorilla = 385,
-        //NF_RedGorilla = 386,
-        //NF_Blossom = 387,
-        //NF_BlueBird = 388,
+        GardenSoldier = 380,
+        GardenDefender = 381,
+        RedBlossom = 382,
+        BlueBlossom = 383,
+        FireBird = 384,
+        RedGorilla = 385,
+        BlueGorilla = 386,
+        Blossom = 387,
+        BlueBird = 388,
         //NF_Blank389 = 389,
 
         //NF_Nameless390 = 390,
@@ -1340,7 +1340,7 @@ namespace Library
         //NF_Nameless395 = 395,
         //NF_Nameless396 = 396,
         //NF_Nameless397 = 397,
-        //NF_Nameless398 = 398,
+        TaoyuanMushroom = 398,
         //NF_Nameless399 = 399,
 
         CrystalGolem = 400,
@@ -1393,6 +1393,7 @@ namespace Library
         LobsterLord = 453,
 
         //Mon46
+        TaoyuanGreenBall = 462,
 
         NewMob1 = 470,
         NewMob2 = 471,
