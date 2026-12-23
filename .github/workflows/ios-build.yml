@@ -106,13 +106,17 @@ jobs:
             exit 1
           fi
 
-          echo "Selecting verified Xcode: ${SELECTED}"
+          SELECTED="$(python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "${SELECTED}")"
+          echo "Selecting verified Xcode (resolved real path): ${SELECTED}"
           sudo xcode-select -s "${SELECTED}/Contents/Developer"
           echo "DEVELOPER_DIR=${SELECTED}/Contents/Developer" >> "${GITHUB_ENV}"
+          echo "MD_APPLE_SDK_ROOT=${SELECTED}" >> "${GITHUB_ENV}"
           xcodebuild -version
           DEVELOPER_DIR="${SELECTED}/Contents/Developer" xcrun -sdk iphoneos --show-sdk-path
           DEVELOPER_DIR="${SELECTED}/Contents/Developer" xcrun -sdk macosx --show-sdk-path
           DEVELOPER_DIR="${SELECTED}/Contents/Developer" xcrun -sdk iphoneos --find clang
+          # Smoke-test exact path pattern that Xamarin.Shared.Sdk passes to xcodebuild
+          DEVELOPER_DIR="${SELECTED}/Contents/Developer" xcrun -sdk "${SELECTED}/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk" --find clang
 
           # Choose IosTargetPlatformVersion: exact pack match if available, else 26.0 (closest to Xcode 26.x)
           if [ -n "${SELECTED_TPV}" ]; then
