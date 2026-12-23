@@ -11,6 +11,7 @@ on:
       - 'Tests/**'
       - 'scripts/build-ios-mac.sh'
       - '.github/workflows/ios-build.yml'
+      - 'global.json'
       - 'Zircon.iOS.sln'
 
 jobs:
@@ -33,10 +34,37 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
-      - name: Install iOS workload
+      - name: Install iOS workload (matching .NET 10)
         run: |
           dotnet --info
           dotnet workload install ios
+          echo "=== Installed Microsoft.iOS packs ==="
+          ls -d "${DOTNET_ROOT:-$HOME/.dotnet}"/packs/Microsoft.iOS.Sdk.* || true
+
+      - name: Select matching Xcode for .NET iOS SDK
+        run: |
+          set -euo pipefail
+          PACK_VER="$(ls -d "${DOTNET_ROOT:-$HOME/.dotnet}"/packs/Microsoft.iOS.Sdk.net10.0_* 2>/dev/null | sed 's/.*_//' | sort -V | tail -n 1 || true)"
+          echo "Latest net10.0 iOS SDK pack version: ${PACK_VER:-none}"
+          SELECTED=""
+          for CAND in \
+            "/Applications/Xcode_${PACK_VER}.app" \
+            "/Applications/Xcode_${PACK_VER}.0.app" \
+            "/Applications/Xcode_26.3.app" \
+            "/Applications/Xcode_26.2.app" \
+            "/Applications/Xcode_26.1.app" \
+            "/Applications/Xcode_26.0.app" \
+            "/Applications/Xcode_16.4.app"; do
+            if [ -d "${CAND}" ]; then
+              SELECTED="${CAND}"
+              break
+            fi
+          done
+          if [ -n "${SELECTED}" ]; then
+            echo "Selecting Xcode: ${SELECTED}"
+            sudo xcode-select -s "${SELECTED}/Contents/Developer"
+          fi
+          xcodebuild -version
 
       - name: Fetch MoltenVK v1.4.2
         run: |
