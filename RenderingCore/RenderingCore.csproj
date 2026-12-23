@@ -5,6 +5,7 @@
     <TargetFrameworks Condition="$([MSBuild]::IsOSPlatform('OSX')) AND '$(IncludeWindowsTfm)'==''">net10.0-ios</TargetFrameworks>
     <TargetFrameworks Condition="!$([MSBuild]::IsOSPlatform('OSX')) AND '$(IncludeIosTfm)'=='true'">$(TargetFrameworks);net10.0-ios</TargetFrameworks>
     <SupportedOSPlatformVersion Condition="'$(TargetFramework)'=='net10.0-ios'">18.1</SupportedOSPlatformVersion>
+    <TargetPlatformVersion Condition="'$(TargetFramework)'=='net10.0-ios' AND '$(IosTargetPlatformVersion)'!=''">$(IosTargetPlatformVersion)</TargetPlatformVersion>
     <UseWindowsForms Condition="'$(TargetFramework)'=='net10.0-windows8.0'">true</UseWindowsForms>
     <ImportWindowsDesktopTargets Condition="'$(TargetFramework)'=='net10.0-windows8.0'">true</ImportWindowsDesktopTargets>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>

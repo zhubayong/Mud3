@@ -2,6 +2,7 @@
 
   <PropertyGroup>
     <TargetFramework>net10.0-ios</TargetFramework>
+    <TargetPlatformVersion Condition="'$(IosTargetPlatformVersion)'!=''">$(IosTargetPlatformVersion)</TargetPlatformVersion>
     <OutputType>Exe</OutputType>
     <Nullable>disable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>

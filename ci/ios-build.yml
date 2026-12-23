@@ -74,7 +74,7 @@ jobs:
           xcodebuild -version
           if [ -n "${SELECTED_TPV}" ]; then
             echo "Using matching iOS TargetPlatformVersion=${SELECTED_TPV}"
-            echo "IOS_EXTRA_BUILD_ARGS=-p:TargetPlatformVersion=${SELECTED_TPV} -p:ValidateXcodeVersion=false" >> "${GITHUB_ENV}"
+            echo "IOS_EXTRA_BUILD_ARGS=-p:IosTargetPlatformVersion=${SELECTED_TPV} -p:ValidateXcodeVersion=false" >> "${GITHUB_ENV}"
           else
             echo "IOS_EXTRA_BUILD_ARGS=-p:ValidateXcodeVersion=false" >> "${GITHUB_ENV}"
           fi
