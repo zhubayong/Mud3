@@ -1,4 +1,5 @@
 using Client.Envir;
+using Library.Localization;
 using System;
 using System.Drawing;
 using System.Drawing.Imaging;
@@ -11,14 +12,15 @@ namespace Client.Controls
     public class DXLabel : DXControl
     {
         #region Static
-        public static Size GetSize(string text, Font font, bool outline, int paddingBottom = 0, float? rasterScaleOverride = null)
+        public static Size GetSize(string text, Font font, bool outline, int paddingBottom = 0, float? rasterScaleOverride = null, bool bypassTraditionalConversion = false)
         {
             if (string.IsNullOrEmpty(text))
             {
                 return Size.Empty;
             }
 
-            Size tempSize = RenderingPipelineManager.MeasureText(text, font);
+            string displayText = bypassTraditionalConversion ? text : ChineseTextConverter.Display(text);
+            Size tempSize = RenderingPipelineManager.MeasureText(displayText, font);
 
             // Measure the same pixel font used by the scaled label texture so
             // fractional-DPI hinting cannot clip an automatically sized label.
@@ -26,7 +28,7 @@ namespace Client.Controls
             if (scale > 1F)
             {
                 using Font rasterFont = RenderingPipelineManager.CreatePixelFont(font, scale);
-                Size rasterSize = RenderingPipelineManager.MeasureText(text, rasterFont);
+                Size rasterSize = RenderingPipelineManager.MeasureText(displayText, rasterFont);
                 tempSize.Width = Math.Max(tempSize.Width, (int)Math.Ceiling(rasterSize.Width / scale));
                 tempSize.Height = Math.Max(tempSize.Height, (int)Math.Ceiling(rasterSize.Height / scale));
             }
@@ -43,12 +45,12 @@ namespace Client.Controls
         }
         public static Size GetHeight(DXLabel label, int width)
         {
-            Size tempSize = RenderingPipelineManager.MeasureText(label.Text, label.Font, new Size(width, 2000), label.DrawFormat);
+            Size tempSize = RenderingPipelineManager.MeasureText(label.RenderText, label.Font, new Size(width, 2000), label.DrawFormat);
             float scale = CEnvir.Target?.TextRasterScale ?? 1F;
             if (scale > 1F)
             {
                 using Font rasterFont = RenderingPipelineManager.CreatePixelFont(label.Font, scale);
-                Size rasterSize = RenderingPipelineManager.MeasureText(label.Text, rasterFont,
+                Size rasterSize = RenderingPipelineManager.MeasureText(label.RenderText, rasterFont,
                     new Size(Math.Max(1, (int)Math.Ceiling(width * scale)),
                         Math.Max(1, (int)Math.Ceiling(2000 * scale))), label.DrawFormat);
                 tempSize.Width = Math.Max(tempSize.Width, (int)Math.Ceiling(rasterSize.Width / scale));
@@ -80,6 +82,24 @@ namespace Client.Controls
             }
         }
         private DXControl _TextAlignmentRoot;
+
+        public bool BypassTraditionalConversion
+        {
+            get => _BypassTraditionalConversion;
+            set
+            {
+                if (_BypassTraditionalConversion == value) return;
+                _BypassTraditionalConversion = value;
+                TextureValid = false;
+                CreateSize();
+                InvalidateParentChildCache();
+            }
+        }
+        private bool _BypassTraditionalConversion;
+
+        private bool EffectiveUseTraditional => !_BypassTraditionalConversion && ChineseTextConverter.UseTraditional;
+        private string RenderText => EffectiveUseTraditional ? ChineseTextConverter.ToTraditional(Text) : Text;
+        private bool _renderedTraditional;
 
         #region AutoSize
 
@@ -444,7 +464,7 @@ namespace Client.Controls
         {
             if (!AutoSize) return;
 
-            Size = GetSize(Text, Font, Outline, PaddingBottom, RasterScale);
+            Size = GetSize(RenderText, Font, Outline, PaddingBottom, RasterScale, bypassTraditionalConversion: true);
         }
 
         private void UpdateLabelStyle()
@@ -488,6 +508,7 @@ namespace Client.Controls
 
             _rasterScale = textureScale;
             using Font rasterFont = RenderingPipelineManager.CreatePixelFont(Font, textureScale);
+            string renderText = RenderText;
             int width = Math.Max(1, (int)Math.Ceiling(DisplayArea.Width * textureScale));
             int height = Math.Max(1, (int)Math.Ceiling(DisplayArea.Height * textureScale));
             Size requiredTextureSize = new Size(width, height);
@@ -522,19 +543,19 @@ namespace Client.Controls
                     {
                         TextFormatFlags format = (DrawFormat & ~(TextFormatFlags.WordBreak | TextFormatFlags.WordEllipsis | TextFormatFlags.HorizontalCenter)) |
                                                  TextFormatFlags.Right | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding;
-                        TextRenderer.DrawText(graphics, Text, rasterFont, new Rectangle(0, 0, width - outlineOffset, height), OutlineColour, format);
-                        TextRenderer.DrawText(graphics, Text, rasterFont, new Rectangle(0, outlineOffset, width - outlineFarOffset, height), OutlineColour, format);
-                        TextRenderer.DrawText(graphics, Text, rasterFont, new Rectangle(0, outlineOffset, width, height), OutlineColour, format);
-                        TextRenderer.DrawText(graphics, Text, rasterFont, new Rectangle(0, outlineFarOffset, width - outlineOffset, height), OutlineColour, format);
-                        TextRenderer.DrawText(graphics, Text, rasterFont, new Rectangle(0, outlineOffset, width - outlineOffset, height), ForeColour, format);
+                        TextRenderer.DrawText(graphics, renderText, rasterFont, new Rectangle(0, 0, width - outlineOffset, height), OutlineColour, format);
+                        TextRenderer.DrawText(graphics, renderText, rasterFont, new Rectangle(0, outlineOffset, width - outlineFarOffset, height), OutlineColour, format);
+                        TextRenderer.DrawText(graphics, renderText, rasterFont, new Rectangle(0, outlineOffset, width, height), OutlineColour, format);
+                        TextRenderer.DrawText(graphics, renderText, rasterFont, new Rectangle(0, outlineFarOffset, width - outlineOffset, height), OutlineColour, format);
+                        TextRenderer.DrawText(graphics, renderText, rasterFont, new Rectangle(0, outlineOffset, width - outlineOffset, height), ForeColour, format);
                     }
                     else
                     {
-                        TextRenderer.DrawText(graphics, Text, rasterFont, new Rectangle(outlineOffset, 0, width, height), OutlineColour, DrawFormat);
-                        TextRenderer.DrawText(graphics, Text, rasterFont, new Rectangle(0, outlineOffset, width, height), OutlineColour, DrawFormat);
-                        TextRenderer.DrawText(graphics, Text, rasterFont, new Rectangle(outlineFarOffset, outlineOffset, width, height), OutlineColour, DrawFormat);
-                        TextRenderer.DrawText(graphics, Text, rasterFont, new Rectangle(outlineOffset, outlineFarOffset, width, height), OutlineColour, DrawFormat);
-                        TextRenderer.DrawText(graphics, Text, rasterFont, new Rectangle(outlineOffset, outlineOffset, width, height), ForeColour, DrawFormat);
+                        TextRenderer.DrawText(graphics, renderText, rasterFont, new Rectangle(outlineOffset, 0, width, height), OutlineColour, DrawFormat);
+                        TextRenderer.DrawText(graphics, renderText, rasterFont, new Rectangle(0, outlineOffset, width, height), OutlineColour, DrawFormat);
+                        TextRenderer.DrawText(graphics, renderText, rasterFont, new Rectangle(outlineFarOffset, outlineOffset, width, height), OutlineColour, DrawFormat);
+                        TextRenderer.DrawText(graphics, renderText, rasterFont, new Rectangle(outlineOffset, outlineFarOffset, width, height), OutlineColour, DrawFormat);
+                        TextRenderer.DrawText(graphics, renderText, rasterFont, new Rectangle(outlineOffset, outlineOffset, width, height), ForeColour, DrawFormat);
                     }
                 }
                 else
@@ -546,26 +567,28 @@ namespace Client.Controls
                     Rectangle bounds = AlignRight
                         ? new Rectangle(0, 0, width, height)
                         : new Rectangle(outlineOffset, 0, width, height);
-                    TextRenderer.DrawText(graphics, Text, rasterFont, bounds, ForeColour, format);
+                    TextRenderer.DrawText(graphics, renderText, rasterFont, bounds, ForeColour, format);
                 }
             }
             TextureValid = true;
+            _renderedTraditional = EffectiveUseTraditional;
             ExpireTime = CEnvir.Now + Config.CacheDuration;
         }
 
         private void DrawGradientText(Graphics graphics, int width, int height, int outlineOffset, int outlineFarOffset, Font rasterFont)
         {
-            if (string.IsNullOrEmpty(Text) || width <= 0 || height <= 0) return;
+            string renderText = RenderText;
+            if (string.IsNullOrEmpty(renderText) || width <= 0 || height <= 0) return;
 
             Color topColour = GradientTopColour.IsEmpty ? ForeColour : GradientTopColour;
             Color bottomColour = GradientBottomColour.IsEmpty ? ForeColour : GradientBottomColour;
 
             if (Outline)
             {
-                TextRenderer.DrawText(graphics, Text, rasterFont, new Rectangle(outlineOffset, 0, width, height), OutlineColour, DrawFormat);
-                TextRenderer.DrawText(graphics, Text, rasterFont, new Rectangle(0, outlineOffset, width, height), OutlineColour, DrawFormat);
-                TextRenderer.DrawText(graphics, Text, rasterFont, new Rectangle(outlineFarOffset, outlineOffset, width, height), OutlineColour, DrawFormat);
-                TextRenderer.DrawText(graphics, Text, rasterFont, new Rectangle(outlineOffset, outlineFarOffset, width, height), OutlineColour, DrawFormat);
+                TextRenderer.DrawText(graphics, renderText, rasterFont, new Rectangle(outlineOffset, 0, width, height), OutlineColour, DrawFormat);
+                TextRenderer.DrawText(graphics, renderText, rasterFont, new Rectangle(0, outlineOffset, width, height), OutlineColour, DrawFormat);
+                TextRenderer.DrawText(graphics, renderText, rasterFont, new Rectangle(outlineFarOffset, outlineOffset, width, height), OutlineColour, DrawFormat);
+                TextRenderer.DrawText(graphics, renderText, rasterFont, new Rectangle(outlineOffset, outlineFarOffset, width, height), OutlineColour, DrawFormat);
             }
 
             using (Bitmap textMask = new Bitmap(width, height, PixelFormat.Format32bppArgb))
@@ -578,7 +601,7 @@ namespace Client.Controls
                     ? new Rectangle(outlineOffset, outlineOffset, width, height)
                     : new Rectangle(outlineOffset, 0, width, height);
 
-                TextRenderer.DrawText(maskGraphics, Text, rasterFont, textBounds, Color.White, DrawFormat);
+                TextRenderer.DrawText(maskGraphics, renderText, rasterFont, textBounds, Color.White, DrawFormat);
                 ApplyGradientToMask(textMask, topColour, bottomColour);
 
                 graphics.DrawImageUnscaled(textMask, 0, 0);
@@ -645,8 +668,11 @@ namespace Client.Controls
                 return;
             }
 
-            if (!TextureValid || _rasterScale != RasterScale)
+            bool useTraditional = EffectiveUseTraditional;
+            if (!TextureValid || _rasterScale != RasterScale || _renderedTraditional != useTraditional)
             {
+                if (_renderedTraditional != useTraditional && AutoSize)
+                    CreateSize();
                 CreateTexture();
             }
 
@@ -702,8 +728,13 @@ namespace Client.Controls
         {
             if (!DrawTexture) return;
 
-            if (!TextureValid)
+            bool useTraditional = EffectiveUseTraditional;
+            if (!TextureValid || _rasterScale != RasterScale || _renderedTraditional != useTraditional)
+            {
+                if (_renderedTraditional != useTraditional && AutoSize)
+                    CreateSize();
                 CreateTexture();
+            }
 
             if (!ControlTexture.IsValid || TextureSize.Width <= 0 || TextureSize.Height <= 0)
                 return;
@@ -711,6 +742,20 @@ namespace Client.Controls
             RenderingPipelineManager.DrawTexture(ControlTexture, new Rectangle(Point.Empty, TextureSize), destination, IsEnabled ? Color.White : Color.FromArgb(75, 75, 75));
 
             ExpireTime = CEnvir.Now + Config.CacheDuration;
+        }
+
+        public void InvalidateForLanguageChange()
+        {
+            TextureValid = false;
+            if (AutoSize)
+                CreateSize();
+            InvalidateParentChildCache();
+        }
+
+        public override void RefreshForLanguageChange()
+        {
+            InvalidateForLanguageChange();
+            base.RefreshForLanguageChange();
         }
         #endregion
 
@@ -728,6 +773,8 @@ namespace Client.Controls
                 _Outline = false;
                 _AlignRight = false;
                 _TextAlignmentRoot = null;
+                _BypassTraditionalConversion = false;
+                _renderedTraditional = false;
                 _SeparateBackground = false;
                 _Gradient = false;
                 _LabelStyle = DXLabelStyle.None;

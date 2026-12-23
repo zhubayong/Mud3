@@ -1,0 +1,1211 @@
+using Client;
+using Client.Controls;
+using Client.Envir;
+using Client.Envir.Translations;
+using Client.Models;
+using Client.Scenes;
+using Client.Scenes.Views;
+using Foundation;
+using Library;
+using Library.SystemModels;
+using Shared.Rendering;
+using Shared.Rendering.SilkVulkan;
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Drawing;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Threading;
+using C = Library.Network.ClientPackets;
+
+namespace ZirconIosApp
+{
+    /// <summary>
+    /// iOS game host. It mirrors the Android shell's responsibilities while keeping
+    /// the game loop on a worker thread and all UIKit work on the main thread.
+    /// </summary>
+    internal static class IosHost
+    {
+        public static int SurfaceWidth;
+        public static int SurfaceHeight;
+
+        private static string _filesDir;
+        private static bool _configLoaded;
+        private static int _started;
+        private static int _exitDispatched;
+        private static string _exitReason;
+        private static volatile bool _paused;
+        private static int _frameErrors;
+        private static Thread _gameThread;
+        private static int _sizeDirty;
+        private static Size _pendingSize;
+        private static readonly object _sessionSaveLock = new object();
+        private static int _savePending;
+        private static string _savePendingReason;
+
+        private static readonly ConcurrentQueue<string> _inputBuffer = new ConcurrentQueue<string>();
+        private static readonly ConcurrentQueue<int> _spellQueue = new ConcurrentQueue<int>();
+        private static readonly ConcurrentQueue<TouchInput> _touchQueue = new ConcurrentQueue<TouchInput>();
+        private static readonly object _touchLock = new object();
+
+        private static DXTextBox _inputActive;
+        private static DXTextBox _lastInput;
+        private static bool _userWantsKeyboard;
+        private static bool _keyboardPendingShow;
+        private static string _keyboardPendingText = string.Empty;
+        private static DateTime _keyboardPendingAt;
+
+        private static bool _pressPending;
+        private static bool _pressLong;
+        private static bool _touchFocusSink;
+        private static int _pressX;
+        private static int _pressY;
+        private static DateTime _pressAt;
+        private const int LongPressMs = 450;
+        private const float PressSlop = 14F;
+
+        private static int _hudMoveDirection = -1;
+        private static bool _hudMoveRun;
+        private static int _hudOpenRequest;
+        private static bool _hudInGame;
+        private static int _slideSide;
+        private static DateTime _lastHudStatusAt = DateTime.MinValue;
+        private static volatile bool _autoAttack;
+
+        private struct TouchInput
+        {
+            public int Action;
+            public int X;
+            public int Y;
+        }
+
+        internal static Action<bool, string> KeyboardRequested;
+
+        internal static event Action<string> StatusChanged;
+        internal static event Action GameStarted;
+        internal static event Action<bool> HudVisibilityChanged;
+        internal static event Action<string, int, int, int, int, int> HudStatusChanged;
+        internal static event Action<string> ExitRequestedUi;
+
+        internal static bool IsPaused => _paused;
+        internal static bool IsExiting => Volatile.Read(ref _exitDispatched) != 0;
+        internal static string ExitReason => _exitReason;
+
+        internal static void Start()
+        {
+            if (Interlocked.Exchange(ref _started, 1) != 0)
+                return;
+
+            _filesDir = IosDataBootstrap.Root;
+            _gameThread = new Thread(RunGame)
+            {
+                IsBackground = true,
+                Name = "ZirconGame",
+            };
+            _gameThread.Start();
+        }
+
+        internal static void UpdateSurfaceMetrics(
+            int width, int height, float scale,
+            int safeTop, int safeLeft, int safeRight, int safeBottom,
+            Size logicalSize)
+        {
+            SurfaceWidth = width;
+            SurfaceHeight = height;
+
+            VulkanHost.DisplayWidth = width;
+            VulkanHost.DisplayHeight = height;
+            VulkanHost.DisplayScale = scale > 0F ? scale : 1F;
+            VulkanHost.SafeTopInset = Math.Max(0, safeTop);
+            VulkanHost.SafeLeftInset = Math.Max(0, safeLeft);
+            VulkanHost.SafeRightInset = Math.Max(0, safeRight);
+            VulkanHost.BottomInset = Math.Max(0, safeBottom);
+
+            if (logicalSize.Width > 0 && logicalSize.Height > 0)
+            {
+                _pendingSize = logicalSize;
+                if (Config.GameSize != logicalSize)
+                    Config.GameSize = logicalSize;
+                Interlocked.Exchange(ref _sizeDirty, 1);
+            }
+        }
+
+        internal static void SetRenderingPaused(bool paused)
+        {
+            if (_paused == paused)
+                return;
+
+            _paused = paused;
+            IosLog.Write("lifecycle: render paused=" + paused);
+            VulkanHost.WriteLog("render paused=" + paused);
+        }
+
+        internal static void PersistSession(string reason)
+        {
+            lock (_sessionSaveLock)
+            {
+                _savePendingReason = reason ?? "unspecified";
+                Interlocked.Exchange(ref _savePending, 1);
+            }
+
+            // Only the game thread reads or writes the mutable client session. UI-thread
+            // callers (background, terminate, exit dialog) queue the request; the next
+            // frame or the loop-exit cleanup performs the actual write.
+            if (ReferenceEquals(Thread.CurrentThread, _gameThread))
+                FlushPendingSessionSave();
+        }
+
+        private static void FlushPendingSessionSave()
+        {
+            if (Interlocked.Exchange(ref _savePending, 0) == 0)
+                return;
+
+            string reason;
+            lock (_sessionSaveLock)
+                reason = _savePendingReason ?? "unspecified";
+
+            try
+            {
+                CEnvir.Session?.Save(true);
+                IosLog.Write("session saved (" + reason + ")");
+            }
+            catch (Exception e)
+            {
+                IosLog.Exception("session save failed", e);
+            }
+        }
+
+        internal static void TrimMemory()
+        {
+            IosLog.Write("memory pressure: trimming managed caches");
+            GC.Collect(2, GCCollectionMode.Optimized, false, true);
+        }
+
+        internal static void RequestExit(string reason)
+        {
+            if (Interlocked.Exchange(ref _exitDispatched, 1) != 0)
+                return;
+
+            _exitReason = reason ?? "unspecified";
+            IosLog.Write("exit requested: " + _exitReason);
+            PersistSession("exit: " + _exitReason);
+
+            // Never kill the process: stop the frame loop and let UIKit keep the
+            // application alive in a re-entrant stopped state.
+            try
+            {
+                global::System.Windows.Forms.Application.Exit("iOS: " + _exitReason);
+            }
+            catch (Exception e)
+            {
+                IosLog.Exception("application exit failed", e);
+            }
+
+            try
+            {
+                ExitRequestedUi?.Invoke(_exitReason);
+            }
+            catch (Exception e)
+            {
+                IosLog.Exception("exit UI callback failed", e);
+            }
+        }
+
+        private static void RunGame()
+        {
+            try
+            {
+                AppDomain.CurrentDomain.UnhandledException += (o, e) =>
+                    ReportFatal(e.ExceptionObject as Exception, "AppDomain.UnhandledException");
+
+                MobileHostBridge.LogSink = IosLog.Write;
+                MobileHostBridge.TranslateHook = T;
+                MobileHostBridge.ExitHook = RequestExit;
+                MobileHostBridge.ToastHook = message => IosLog.Write("toast: " + message);
+
+                _filesDir = _filesDir ?? IosDataBootstrap.Root;
+                Directory.CreateDirectory(_filesDir);
+                Directory.SetCurrentDirectory(_filesDir);
+
+                IosLog.Verbose = File.Exists(Path.Combine(_filesDir, "move_diag.txt"));
+                IosLog.Write("game thread start, files=" + _filesDir);
+
+                ReportStatus("准备游戏资源...");
+                PrepareFiles();
+                IosDataBootstrap.StatusChanged = ReportStatus;
+
+                if (!IosDataBootstrap.Run())
+                {
+                    string fallback = Path.Combine(_filesDir, "Data", "GameInter2.Zl");
+                    if (!File.Exists(fallback))
+                    {
+                        ReportStatus(IosDataBootstrap.Failure ?? "资源准备失败");
+                        return;
+                    }
+
+                    IosLog.Write("data bootstrap unavailable; continuing with bundled assets");
+                }
+
+                ReportStatus("加载配置...");
+                LoadConfigs();
+
+                Config.RenderingPipeline = RenderingPipelineIds.SilkVulkan;
+                Config.FullScreen = false;
+                Config.Borderless = true;
+                Config.ExtendedLogin = true;
+                Config.VSync = true;
+                Config.LimitFPS = true;
+                Config.SmoothMove = true;
+                Config.CacheDuration = TimeSpan.FromMinutes(5);
+
+                if (Config.GameSize.Width <= 0 || Config.GameSize.Height <= 0)
+                    Config.GameSize = IosLayoutMath.ComputeGameSize(SurfaceWidth, SurfaceHeight, VulkanHost.BottomInset,
+                        new Size(IosLayoutMath.MinWidth, IosLayoutMath.BaseHeight));
+
+                Log($"login server: {(Config.UseNetworkConfig ? Config.IPAddress : Config.DefaultIPAddress)}:" +
+                    $"{(Config.UseNetworkConfig ? Config.Port : Config.DefaultPort)}");
+
+                MirLibrary.GetNow = () => CEnvir.Now;
+                MirLibrary.GetCacheDuration = () => Config.CacheDuration;
+                MirLibrary.GetUseZlAtlasPages = () => Config.UseZlAtlasPages;
+                MirLibrary.DrawCounted = () => CEnvir.DPSCounter++;
+
+                ReportStatus("加载资源库...");
+                LoadLibraries();
+
+                try
+                {
+                    IosLog.Write("text selftest: " + System.Drawing.IosTextRaster.SelfTest());
+                }
+                catch (Exception e)
+                {
+                    IosLog.Write("text selftest failed: " + e.Message);
+                }
+
+                ReportStatus("初始化客户端...");
+                CEnvir.DebugLog = Log;
+                CEnvir.Init(new string[0]);
+                CEnvir.Target = new TargetForm();
+
+                ReportStatus("初始化渲染管线...");
+                RenderingPipelineManager.InitializeWithFallback(
+                    RenderingPipelineManager.NormalizePipelineId(Config.RenderingPipeline),
+                    new RenderingPipelineContext(CEnvir.Target, CreateRenderingHostSettings()));
+
+                try
+                {
+                    DXSoundManager.Create();
+                }
+                catch (Exception e)
+                {
+                    IosLog.Write("sound unavailable: " + e.Message);
+                }
+
+                DXControl.ActiveScene = new LoginScene(Config.ExtendedLogin ? Config.GameSize : Config.IntroSceneSize);
+
+                try
+                {
+                    _ = IosUpdater.CheckAndPromptAsync(new[]
+                    {
+                        IosUpdateUrlHelper.DefaultPrimaryUpdateBaseUrl,
+                        IosUpdateUrlHelper.DefaultBackupUpdateBaseUrl,
+                    });
+                }
+                catch (Exception e)
+                {
+                    IosLog.Exception("update check scheduling failed", e);
+                }
+
+                GameScene.ExternalInputHook = ProcessJoystickInput;
+
+                ReportStatus("进入游戏");
+                try
+                {
+                    GameStarted?.Invoke();
+                }
+                catch (Exception e)
+                {
+                    IosLog.Exception("game started callback failed", e);
+                }
+
+                RenderingPipelineManager.RunMessageLoop(CEnvir.Target, FrameAction);
+
+                PersistSession("game loop exited");
+                RequestExit(global::System.Windows.Forms.Application.ExitReason);
+            }
+            catch (Exception e)
+            {
+                ReportFatal(e, "game thread");
+            }
+            finally
+            {
+                try
+                {
+                    GameScene.ExternalInputHook = null;
+                }
+                catch
+                {
+                    // Static hook cleanup is best effort.
+                }
+            }
+        }
+
+        private static void FrameAction()
+        {
+            // Even while rendering is paused the WinForms shim keeps pumping Idle, so
+            // background/exit save requests are still serviced on the game thread.
+            FlushPendingSessionSave();
+
+            if (_paused)
+                return;
+
+            try
+            {
+                if (Interlocked.Exchange(ref _sizeDirty, 0) != 0)
+                {
+                    try
+                    {
+                        RenderingPipelineManager.ResetDevice();
+                    }
+                    catch (Exception e)
+                    {
+                        IosLog.Write("surface resize failed: " + e.Message);
+                    }
+                }
+
+                CEnvir.GameLoop();
+                InputTick();
+                HudTick();
+                _frameErrors = 0;
+            }
+            catch (Exception e)
+            {
+                _frameErrors++;
+
+                if (_frameErrors <= 5 || _frameErrors % 600 == 0)
+                {
+                    IosLog.Write($"frame error #{_frameErrors}: {e.GetType().Name}: {e.Message}" +
+                                 Environment.NewLine + e.StackTrace);
+                }
+
+                if (_frameErrors >= 1800)
+                    throw;
+            }
+        }
+
+        private static void PrepareFiles()
+        {
+            try
+            {
+                string bundle = NSBundle.MainBundle.BundlePath;
+                foreach (string root in new[] { "Data", "Translations", "Rendering", "Version" })
+                    StageBundleTree(Path.Combine(bundle, root), root);
+
+                // The csproj links Assets/* to the bundle root. Also support the
+                // raw Assets/ layout used by local Xcode builds.
+                foreach (string root in new[] { "Data", "Translations", "Rendering", "Version" })
+                    StageBundleTree(Path.Combine(bundle, "Assets", root), root);
+
+                IosLog.Write("PrepareFiles end, data present=" +
+                             File.Exists(Path.Combine(_filesDir, "Data", "GameInter2.Zl")));
+            }
+            catch (Exception e)
+            {
+                IosLog.Exception("PrepareFiles failed", e);
+            }
+        }
+
+        private static void StageBundleTree(string sourceRoot, string relativeDest)
+        {
+            try
+            {
+                if (!Directory.Exists(sourceRoot))
+                    return;
+
+                string fullSourceRoot = Path.GetFullPath(sourceRoot);
+                foreach (string source in Directory.EnumerateFiles(fullSourceRoot, "*", SearchOption.AllDirectories))
+                {
+                    string relative = Path.GetRelativePath(fullSourceRoot, source);
+                    string target = Path.Combine(_filesDir, relativeDest, relative);
+                    string targetDirectory = Path.GetDirectoryName(target);
+                    if (!string.IsNullOrEmpty(targetDirectory))
+                        Directory.CreateDirectory(targetDirectory);
+
+                    // Preserve a hot-updated System.db; only unpack the bundle copy
+                    // when no usable file exists yet.
+                    if (string.Equals(Path.Combine(relativeDest, relative), "Data/System.db", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(Path.Combine(relativeDest, relative).Replace('\\', '/'), "Data/System.db", StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (File.Exists(target) && new FileInfo(target).Length > 0)
+                            continue;
+                    }
+
+                    File.Copy(source, target, true);
+                }
+            }
+            catch (Exception e)
+            {
+                IosLog.Write("StageBundleTree failed for " + relativeDest + ": " + e.Message);
+            }
+        }
+
+        private static void LoadConfigs()
+        {
+            Assembly configAssembly = Assembly.GetAssembly(typeof(Config));
+
+            try
+            {
+                ConfigReader.ConfigObjects[typeof(ChineseMessages)] = new ChineseMessages();
+                ConfigReader.ConfigObjects[typeof(EnglishMessages)] = new EnglishMessages();
+                ConfigReader.ConfigObjects[typeof(TraditionalChineseMessages)] = new TraditionalChineseMessages();
+            }
+            catch (Exception e)
+            {
+                IosLog.Write("language pack pre-register failed: " + e.Message);
+            }
+
+            try
+            {
+                ConfigReader.Load(configAssembly);
+                IosLog.Write("ConfigReader.Load ok: " + configAssembly.GetName().Name);
+            }
+            catch (Exception e)
+            {
+                IosLog.Write("ConfigReader.Load failed (continuing with defaults): " + e);
+            }
+
+            _configLoaded = true;
+
+            if (!ConfigReader.ConfigObjects.ContainsKey(typeof(ChineseMessages)))
+                ConfigReader.ConfigObjects[typeof(ChineseMessages)] = new ChineseMessages();
+            if (!ConfigReader.ConfigObjects.ContainsKey(typeof(TraditionalChineseMessages)))
+                ConfigReader.ConfigObjects[typeof(TraditionalChineseMessages)] = new TraditionalChineseMessages();
+
+            IosLog.Write("config objects=" + ConfigReader.ConfigObjects.Count +
+                         " language=" + Config.Language);
+        }
+
+        private static void LoadLibraries()
+        {
+            foreach (KeyValuePair<LibraryFile, string> pair in Libraries.LibraryList)
+            {
+                string libraryPath = Paths.ToLocal(pair.Value);
+                if (!File.Exists(libraryPath))
+                    continue;
+
+                CEnvir.LibraryList[pair.Key] = new MirLibrary(libraryPath);
+            }
+        }
+
+        private static RenderingHostSettings CreateRenderingHostSettings()
+        {
+            return new RenderingHostSettings
+            {
+                Now = () => CEnvir.Now,
+                SaveException = CEnvir.SaveException,
+                InvalidateRenderCaches = InvalidateRenderCaches,
+                RecreateRenderTarget = CEnvir.Target.RecreateRenderTarget,
+                FullScreenChanged = _ => { },
+                GetActiveSceneSize = () => DXControl.ActiveScene?.Size ?? Config.GameSize,
+                GetWindowScale = () => CEnvir.Target?.WindowScale ?? 1F,
+                GetUIScale = () => CEnvir.Target?.UIScale ?? 1F,
+                GetTextRasterScale = () => CEnvir.Target?.TextRasterScale ?? 1F,
+                GetMonitorScale = (global::System.Windows.Forms.Screen monitor) => 1F,
+                GetDefaultMonitor = () => Config.DefaultMonitor,
+                SetDefaultMonitor = value => Config.DefaultMonitor = value,
+                GetRenderingPipeline = () => Config.RenderingPipeline,
+                SetRenderingPipeline = value => Config.RenderingPipeline = value,
+                GetGameSize = () => Config.GameSize,
+                SetGameSize = value => Config.GameSize = value,
+                GetFullScreen = () => Config.FullScreen,
+                SetFullScreen = value => Config.FullScreen = value,
+                GetBorderless = () => Config.Borderless,
+                SetBorderless = value => Config.Borderless = value,
+                GetVSync = () => Config.VSync,
+                SetVSync = value => Config.VSync = value,
+                GetUseD3D11SpriteBatch = () => Config.UseD3D11SpriteBatch,
+                SetUseD3D11SpriteBatch = value => Config.UseD3D11SpriteBatch = value,
+            };
+        }
+
+        private static void InvalidateRenderCaches()
+        {
+            try
+            {
+                CEnvir.Target?.RecreateRenderTarget();
+            }
+            catch (Exception e)
+            {
+                IosLog.Exception("render cache invalidation failed", e);
+            }
+        }
+
+        private static void ReportFatal(Exception exception, string stage)
+        {
+            IosLog.Write("FATAL " + stage + ": " + exception);
+            try
+            {
+                Client.Envir.CEnvir.SaveException(exception);
+            }
+            catch
+            {
+                // Diagnostics only.
+            }
+
+            ReportStatus("发生致命错误，已停止运行");
+            RequestExit("fatal: " + stage);
+        }
+
+        private static void ReportStatus(string status)
+        {
+            if (status == null)
+                return;
+
+            IosLog.Write("status: " + status);
+            try
+            {
+                StatusChanged?.Invoke(status);
+            }
+            catch (Exception e)
+            {
+                IosLog.Exception("status callback failed", e);
+            }
+        }
+
+        internal static string T(string text)
+        {
+            if (string.IsNullOrEmpty(text))
+                return text;
+
+            return ShouldUseTraditional()
+                ? Library.Localization.ChineseTextConverter.ToTraditional(text)
+                : text;
+        }
+
+        internal static bool ShouldUseTraditional()
+        {
+            if (!_configLoaded)
+                return false;
+
+            string normalized = CEnvir.NormalizeLanguageCode(Config.Language);
+            return string.Equals(normalized, "TraditionalChinese", StringComparison.Ordinal);
+        }
+
+        private static void Log(string message)
+        {
+            IosLog.Write(message ?? string.Empty);
+        }
+
+        // ------------------------------------------------------------------ input
+
+        internal static void OnSoftKeyboardText(string text)
+        {
+            _inputBuffer.Enqueue(text ?? string.Empty);
+        }
+
+        internal static void OnSoftKeyboardReturn()
+        {
+            IosLog.Write("soft keyboard return");
+        }
+
+        internal static void EnqueueTouch(int action, int x, int y)
+        {
+            _touchQueue.Enqueue(new TouchInput { Action = action, X = x, Y = y });
+        }
+
+        public static void SetMoveDirection(int direction)
+        {
+            _hudMoveDirection = direction < 0 || direction > 7 ? -1 : direction;
+        }
+
+        public static void SetMoveRunning(bool running)
+        {
+            _hudMoveRun = running;
+        }
+
+        public static void RequestSpell(int slot)
+        {
+            if (slot >= 1 && slot <= 8)
+                _spellQueue.Enqueue(slot);
+        }
+
+        public static void RequestOpen(int which)
+        {
+            _hudOpenRequest = which;
+        }
+
+        public static bool ToggleAutoAttack()
+        {
+            bool on = !Config.开始挂机;
+            ToggleAutoHunt(on);
+            return on;
+        }
+
+        public static void ToggleAutoHunt(bool on)
+        {
+            try
+            {
+                Config.开始挂机 = on;
+                if (on)
+                    Config.快速自动拾取 = true;
+
+                _autoAttack = on;
+                Log("auto hunt " + (on ? "on" : "off"));
+            }
+            catch (Exception e)
+            {
+                Log("auto hunt toggle failed: " + e.Message);
+            }
+        }
+
+        private static void RequestKeyboard(DXTextBox box)
+        {
+            _inputActive = box;
+            _userWantsKeyboard = true;
+            _keyboardPendingShow = true;
+            _keyboardPendingText = box?.TextBox?.Text ?? string.Empty;
+            _keyboardPendingAt = DateTime.UtcNow;
+        }
+
+        private static void InputTick()
+        {
+            try
+            {
+                ProcessLongPress();
+                ProcessTouchQueue();
+
+                DXTextBox active = DXTextBox.ActiveTextBox;
+
+                if (active != null)
+                    _lastInput = active;
+                else if (DXControl.ActiveScene is LoginScene)
+                    active = _lastInput;
+
+                if (!ReferenceEquals(active, _inputActive))
+                {
+                    _inputActive = active;
+                    while (_inputBuffer.TryDequeue(out _)) { }
+
+                    if (active == null)
+                        _userWantsKeyboard = false;
+
+                    _keyboardPendingShow = active != null && _userWantsKeyboard;
+                    _keyboardPendingText = active?.TextBox?.Text ?? string.Empty;
+                    _keyboardPendingAt = DateTime.UtcNow;
+                }
+                else if (_keyboardPendingAt != DateTime.MinValue)
+                {
+                    double waitMs = _keyboardPendingShow ? 250 : 600;
+                    if ((DateTime.UtcNow - _keyboardPendingAt).TotalMilliseconds > waitMs)
+                    {
+                        _keyboardPendingAt = DateTime.MinValue;
+                        try
+                        {
+                            KeyboardRequested?.Invoke(_keyboardPendingShow, _keyboardPendingText);
+                        }
+                        catch (Exception e)
+                        {
+                            IosLog.Exception("keyboard request failed", e);
+                        }
+                    }
+                }
+
+                string latest = null;
+                while (_inputBuffer.TryDequeue(out string text))
+                    latest = text;
+
+                if (latest == null)
+                    return;
+
+                if (active?.TextBox == null)
+                    return;
+
+                if (active.TextBox.Text == latest)
+                    return;
+
+                active.TextBox.Text = latest;
+                active.TextBox.SelectionStart = latest.Length;
+                active.TextBox.SelectionLength = 0;
+            }
+            catch (Exception e)
+            {
+                IosLog.Write("input tick failed: " + e.Message);
+            }
+        }
+
+        private static void ProcessTouchQueue()
+        {
+            while (_touchQueue.TryDequeue(out TouchInput input))
+                HandleTouch(input.Action, input.X, input.Y);
+        }
+
+        private static void HandleTouch(int action, int x, int y)
+        {
+            try
+            {
+                if (CEnvir.Target is not global::System.Windows.Forms.Control form)
+                    return;
+
+                switch (action)
+                {
+                    case 0:
+                        form.SimulateMouseMove(x, y);
+                        DXControl hover = DXControl.MouseControl;
+
+                        if (hover is DXTextBox hoverBox)
+                        {
+                            hoverBox.ForceFocus();
+                            _touchFocusSink = true;
+                            RequestKeyboard(hoverBox);
+                            break;
+                        }
+
+                        bool decoration = hover == null
+                            || hover.GetType() == typeof(DXControl)
+                            || hover is DXAnimatedControl;
+
+                        DXTextBox focusBox = decoration ? DXTextBox.HitTestAt(new Point(x, y)) : null;
+                        if (focusBox != null)
+                        {
+                            focusBox.ForceFocus();
+                            _touchFocusSink = true;
+                            RequestKeyboard(focusBox);
+                            break;
+                        }
+
+                        if (hover is MapControl map)
+                        {
+                            map.UpdateMapLocation();
+                            map.CheckCursor();
+                            form.SimulateMouseDown(x, y);
+                        }
+                        else
+                        {
+                            _pressPending = true;
+                            _pressLong = false;
+                            _pressX = x;
+                            _pressY = y;
+                            _pressAt = DateTime.UtcNow;
+                        }
+                        break;
+
+                    case 2:
+                        if (_touchFocusSink)
+                            break;
+
+                        if (_pressPending)
+                        {
+                            float dx = x - _pressX;
+                            float dy = y - _pressY;
+                            if (Math.Abs(dx) < PressSlop && Math.Abs(dy) < PressSlop)
+                                break;
+                            FlushLeftDown(form);
+                        }
+
+                        form.SimulateMouseMove(x, y);
+                        break;
+
+                    case 1:
+                    case 3:
+                        if (_touchFocusSink)
+                        {
+                            _touchFocusSink = false;
+                            break;
+                        }
+
+                        if (_pressLong)
+                        {
+                            _pressLong = false;
+                            break;
+                        }
+
+                        if (action == 3)
+                        {
+                            _pressPending = false;
+                            break;
+                        }
+
+                        FlushLeftDown(form);
+                        form.SimulateMouseClick(x, y);
+                        form.SimulateMouseUp(x, y);
+                        break;
+                }
+            }
+            catch (Exception e)
+            {
+                IosLog.Write("touch failed: " + e);
+            }
+        }
+
+        private static void FlushLeftDown(global::System.Windows.Forms.Control form)
+        {
+            if (!_pressPending)
+                return;
+
+            _pressPending = false;
+            form.SimulateMouseMove(_pressX, _pressY);
+            form.SimulateMouseDown(_pressX, _pressY);
+        }
+
+        private static void ProcessLongPress()
+        {
+            if (!_pressPending || _pressLong)
+                return;
+            if (CEnvir.Target is not global::System.Windows.Forms.Control form)
+                return;
+            if ((DateTime.UtcNow - _pressAt).TotalMilliseconds < LongPressMs)
+                return;
+
+            lock (_touchLock)
+            {
+                if (!_pressPending || (DateTime.UtcNow - _pressAt).TotalMilliseconds < LongPressMs)
+                    return;
+
+                _pressPending = false;
+                _pressLong = true;
+
+                form.SimulateMouseMove(_pressX, _pressY);
+                form.SimulateMouseDown(_pressX, _pressY, global::System.Windows.Forms.MouseButtons.Right);
+                form.SimulateMouseClick(_pressX, _pressY, global::System.Windows.Forms.MouseButtons.Right);
+                form.SimulateMouseUp(_pressX, _pressY, global::System.Windows.Forms.MouseButtons.Right);
+            }
+        }
+
+        // ------------------------------------------------------------------ HUD
+
+        private static void HudTick()
+        {
+            try
+            {
+                bool inGame = DXControl.ActiveScene is GameScene;
+                if (inGame != _hudInGame)
+                {
+                    _hudInGame = inGame;
+                    try
+                    {
+                        HudVisibilityChanged?.Invoke(inGame);
+                    }
+                    catch (Exception e)
+                    {
+                        IosLog.Exception("hud visibility callback failed", e);
+                    }
+                }
+
+                if (!inGame)
+                {
+                    _hudMoveDirection = -1;
+                    _hudMoveRun = false;
+                    DisplaySpellQueue();
+                    _hudOpenRequest = 0;
+                    return;
+                }
+
+                GameScene game = GameScene.Game;
+                if (game == null)
+                    return;
+
+                if ((CEnvir.Now - _lastHudStatusAt).TotalMilliseconds > 400)
+                {
+                    _lastHudStatusAt = CEnvir.Now;
+                    UserObject me = MapObject.User;
+                    if (me != null)
+                    {
+                        try
+                        {
+                            HudStatusChanged?.Invoke(me.Name ?? string.Empty, me.Level,
+                                me.CurrentHP, me.Stats[Stat.Health],
+                                me.CurrentMP, me.Stats[Stat.Mana]);
+                        }
+                        catch (Exception e)
+                        {
+                            IosLog.Write("hud status push failed: " + e.Message);
+                        }
+                    }
+                }
+
+                int open = _hudOpenRequest;
+                if (open != 0)
+                {
+                    _hudOpenRequest = 0;
+                    HandleOpenRequest(game, open);
+                }
+
+                DisplaySpellQueue();
+
+                UserObject user = MapObject.User;
+                if (_autoAttack && user != null && user.Dead)
+                {
+                    ToggleAutoHunt(false);
+                }
+            }
+            catch (Exception e)
+            {
+                IosLog.Write("hud tick failed: " + e.Message);
+            }
+        }
+
+        private static void HandleOpenRequest(GameScene game, int open)
+        {
+            switch (open)
+            {
+                case 1 when game.InventoryBox != null:
+                    game.InventoryBox.Visible = !game.InventoryBox.Visible;
+                    if (game.InventoryBox.Visible) game.CenterWindow(game.InventoryBox);
+                    break;
+                case 2 when game.CharacterBox != null:
+                    game.CharacterBox.Visible = !game.CharacterBox.Visible;
+                    if (game.CharacterBox.Visible) game.CenterWindow(game.CharacterBox);
+                    break;
+                case 3 when game.MenuBox != null:
+                    game.MenuBox.Visible = !game.MenuBox.Visible;
+                    break;
+                case 4 when game.BigPatchBox != null:
+                    game.BigPatchBox.Visible = !game.BigPatchBox.Visible;
+                    if (game.BigPatchBox.Visible)
+                    {
+                        game.BigPatchBox.OpenForUser();
+                        game.BigPatchBox.BringToFront();
+                    }
+                    break;
+                case 5 when game.BigMapBox != null:
+                    game.BigMapBox.Visible = !game.BigMapBox.Visible;
+                    if (game.BigMapBox.Visible)
+                    {
+                        game.BigMapBox.BringToFront();
+                        game.CenterWindow(game.BigMapBox);
+                    }
+                    break;
+                case 6 when game.GameStoreBox != null:
+                    game.GameStoreBox.Visible = !game.GameStoreBox.Visible;
+                    if (game.GameStoreBox.Visible)
+                    {
+                        game.GameStoreBox.BringToFront();
+                        game.CenterWindow(game.GameStoreBox);
+                    }
+                    break;
+                case 7 when game.ExitBox != null:
+                    game.ExitBox.Visible = true;
+                    game.ExitBox.BringToFront();
+                    game.CenterWindow(game.ExitBox);
+                    break;
+                case 8 when game.ChatTextBox != null:
+                    HandleChatRequest(game);
+                    break;
+            }
+        }
+
+        private static void HandleChatRequest(GameScene game)
+        {
+            DXTextBox chatInput = game.ChatTextBox.TextBox;
+            string pending = chatInput?.TextBox?.Text ?? string.Empty;
+
+            if (game.ChatTextBox.Visible && pending.Trim().Length > 0)
+            {
+                game.ChatTextBox.SubmitText();
+                return;
+            }
+
+            game.ChatTextBox.Visible = true;
+            game.ChatTextBox.BringToFront();
+            game.ChatTextBox.OpenChat();
+            if (chatInput != null)
+                RequestKeyboard(chatInput);
+        }
+
+        private static void DisplaySpellQueue()
+        {
+            GameScene game = GameScene.Game;
+            while (_spellQueue.TryDequeue(out int slot))
+            {
+                if (game != null)
+                    TryCastHudSlot(game, slot);
+            }
+        }
+
+        private static bool TryCastHudSlot(GameScene game, int slot)
+        {
+            UserObject user = MapObject.User;
+            if (game == null || user == null)
+                return false;
+
+            SpellKey key = (SpellKey)slot;
+            foreach (KeyValuePair<MagicInfo, ClientUserMagic> pair in user.Magics)
+            {
+                ClientUserMagic magic = pair.Value;
+                if (magic.Set1Key == key || magic.Set2Key == key || magic.Set3Key == key || magic.Set4Key == key)
+                {
+                    game.UseMagic(key);
+                    return true;
+                }
+            }
+
+            int index = 0;
+            foreach (KeyValuePair<MagicInfo, ClientUserMagic> pair in user.Magics)
+            {
+                index++;
+                if (index != slot)
+                    continue;
+
+                game.UseMagicByType(pair.Key.Magic);
+                return true;
+            }
+
+            return false;
+        }
+
+        // ------------------------------------------------------------------ joystick
+
+        private static void ProcessJoystickInput(GameScene game)
+        {
+            if (game == null || game.Observer)
+                return;
+
+            UserObject user = MapObject.User;
+            if (user == null)
+                return;
+
+            int direction = _hudMoveDirection;
+            if (direction < 0 || user.Dead)
+                return;
+
+            if (game.MapControl != null && game.MapControl.AutoWalkActive)
+                game.MapControl.CancelWalk();
+
+            if (game.AutoPathRoute != null)
+                game.CancelAutoPath();
+
+            if (!game.MoveFrame)
+                return;
+
+            if (_hudMoveRun)
+                game.CanRun = true;
+
+            TryStep(game, user, (MirDirection)direction, _hudMoveRun);
+        }
+
+        private static void TryStep(GameScene game, UserObject user, MirDirection dir, bool run)
+        {
+            MapControl map = game?.MapControl;
+            if (map == null)
+                return;
+
+            int steps = 1;
+            if (run)
+            {
+                if (!game.CanRun ||
+                    CEnvir.Now < user.NextRunTime ||
+                    user.BagWeight > user.Stats[Stat.BagWeight] ||
+                    user.WearWeight > user.Stats[Stat.WearWeight])
+                {
+                    run = false;
+                }
+                else
+                {
+                    steps = user.Horse != HorseType.None ? 3 : 2;
+                }
+            }
+
+            if (!map.CanStep(dir, steps))
+            {
+                if (steps > 1 && map.CanStep(dir, 1))
+                {
+                    steps = 1;
+                }
+                else
+                {
+                    MirDirection slide = FindSlideDirection(map, dir);
+                    if (slide == dir)
+                        return;
+
+                    dir = slide;
+                    steps = 1;
+                }
+            }
+
+            user.AttemptAction(new ObjectAction(
+                MirAction.Moving,
+                dir,
+                Functions.Move(user.CurrentLocation, dir, steps),
+                steps,
+                MagicType.None));
+        }
+
+        private static MirDirection FindSlideDirection(MapControl map, MirDirection dir)
+        {
+            int first = _slideSide >= 0 ? 1 : -1;
+            int second = -first;
+
+            MirDirection candidate = Functions.ShiftDirection(dir, first);
+            if (map.CanStep(candidate, 1))
+            {
+                _slideSide = first;
+                return candidate;
+            }
+
+            candidate = Functions.ShiftDirection(dir, second);
+            if (map.CanStep(candidate, 1))
+            {
+                _slideSide = second;
+                return candidate;
+            }
+
+            candidate = Functions.ShiftDirection(dir, first * 2);
+            if (map.CanStep(candidate, 1))
+            {
+                _slideSide = first;
+                return candidate;
+            }
+
+            candidate = Functions.ShiftDirection(dir, second * 2);
+            if (map.CanStep(candidate, 1))
+            {
+                _slideSide = second;
+                return candidate;
+            }
+
+            return dir;
+        }
+    }
+}
+
+namespace Client
+{
+    /// <summary>
+    /// The desktop entry point in Client/Program.cs is intentionally excluded from
+    /// the iOS build. TargetForm still asks it to invalidate UI textures, so keep
+    /// that host helper here, in the same Client assembly.
+    /// </summary>
+    internal static class Program
+    {
+        internal static void InvalidateUiRenderCaches()
+        {
+            HashSet<Client.Controls.DXControl> visited = new HashSet<Client.Controls.DXControl>();
+            InvalidateControlTree(Client.Controls.DXControl.ActiveScene, visited, true);
+
+            foreach (Client.Controls.DXControl messageBox in Client.Controls.DXControl.MessageBoxList.ToArray())
+                InvalidateControlTree(messageBox, visited, true);
+
+            InvalidateControlTree(Client.Controls.DXControl.MouseControl, visited, true);
+            InvalidateControlTree(Client.Controls.DXControl.FocusControl, visited, true);
+            InvalidateControlTree(Client.Controls.DXControl.DebugLabel, visited, true);
+            InvalidateControlTree(Client.Controls.DXControl.HintLabel, visited, true);
+            InvalidateControlTree(Client.Controls.DXControl.PingLabel, visited, true);
+        }
+
+        private static void InvalidateControlTree(Client.Controls.DXControl control, HashSet<Client.Controls.DXControl> visited, bool skipWorld)
+        {
+            if (control == null || !visited.Add(control))
+                return;
+
+            if (skipWorld && control is Client.Scenes.Views.MapControl)
+                return;
+
+            control.DisposeTexture();
+
+            foreach (Client.Controls.DXControl child in control.Controls.ToArray())
+                InvalidateControlTree(child, visited, skipWorld);
+        }
+    }
+}

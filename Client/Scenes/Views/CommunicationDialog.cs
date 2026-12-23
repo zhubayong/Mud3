@@ -1175,7 +1175,7 @@ namespace Client.Scenes.Views
 
         private int GetSendMessageCurrentLine()
         {
-#if ANDROID
+#if ANDROID || IOS
             // 同 GuildDialog：安卓无 user32/EDIT 控件，用托管字段代替 EM_GETFIRSTVISIBLELINE
             return _sendMessageFirstVisibleLine;
 #else
@@ -1186,7 +1186,7 @@ namespace Client.Scenes.Views
         const int EM_GETFIRSTVISIBLELINE = 0x00CE;
         const int EM_LINESCROLL = 0x00B6;
 
-#if ANDROID
+#if ANDROID || IOS
         private int _sendMessageFirstVisibleLine;
 #else
         [DllImport("user32.dll")]
@@ -1198,7 +1198,7 @@ namespace Client.Scenes.Views
             int line = GetSendMessageCurrentLine();
             if (line == lineIndex) return;
 
-#if ANDROID
+#if ANDROID || IOS
             _sendMessageFirstVisibleLine = lineIndex;
 #else
             SendMessage(SendMessageBox.TextBox.Handle, EM_LINESCROLL, 0, lineIndex - GetSendMessageCurrentLine());

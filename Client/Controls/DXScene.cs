@@ -46,6 +46,7 @@ namespace Client.Controls
         protected DXScene(Size size, bool updateGameSize = true)
         {
             DrawTexture = false;
+            CEnvir.LanguageChanged += OnLanguageChanged;
 
             Size = size;
 
@@ -61,6 +62,16 @@ namespace Client.Controls
 
             if (!updateGameSize)
                 Config.GameSize = configuredGameSize;
+        }
+
+        private void OnLanguageChanged()
+        {
+            if (IsDisposed || ActiveScene != this) return;
+
+            RefreshForLanguageChange();
+            DebugLabel?.InvalidateForLanguageChange();
+            HintLabel?.InvalidateForLanguageChange();
+            PingLabel?.InvalidateForLanguageChange();
         }
 
         #region Methods
@@ -219,6 +230,7 @@ namespace Client.Controls
 
             if (disposing)
             {
+                CEnvir.LanguageChanged -= OnLanguageChanged;
                 ClickControl = null;
                 ClickTime = DateTime.MinValue;
                 Buttons = MouseButtons.None;

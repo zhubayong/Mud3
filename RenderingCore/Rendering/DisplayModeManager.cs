@@ -48,8 +48,8 @@ namespace Shared.Rendering
 
         public bool Apply(Screen screen, Size size)
         {
-#if ANDROID
-            // Switching the display mode is meaningless on Android; the host owns the surface.
+#if ANDROID || IOS
+            // Switching the display mode is meaningless on mobile; the host owns the surface.
             return false;
 #else
             if (screen == null)
@@ -99,8 +99,8 @@ namespace Shared.Rendering
 
         public static Rectangle GetBounds(string deviceName, Rectangle fallbackBounds)
         {
-#if ANDROID
-            // Android has no Win32 display adapters; the host surface defines the usable bounds.
+#if ANDROID || IOS
+            // Mobile targets have no Win32 display adapters; the host surface defines the usable bounds.
             return fallbackBounds;
 #else
             if (string.IsNullOrWhiteSpace(deviceName))
@@ -129,7 +129,7 @@ namespace Shared.Rendering
         {
             List<Size> sizes = new List<Size>();
 
-#if !ANDROID
+#if !(ANDROID || IOS)
             if (screen != null)
             {
                 for (int modeIndex = 0; ; modeIndex++)

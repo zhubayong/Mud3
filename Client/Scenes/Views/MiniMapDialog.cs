@@ -25,7 +25,7 @@ namespace Client.Scenes.Views
 
         private static readonly Size DefaultMiniMapSize = new Size(200, 200);
         private static readonly Size LargeMiniMapSize = new Size(300, 300);
-#if ANDROID
+#if ANDROID || IOS
         // 手机右上角还要摆 HUD 侧边按钮（人/≡/图）。200×200 会一直压到「人」按钮，
         // 145×145 换算到屏幕约 192px 高，正好落在按钮上方。
         private static readonly Size AndroidMiniMapSize = new Size(145, 145);
@@ -101,7 +101,7 @@ namespace Client.Scenes.Views
             Opacity = IsTransparent ? TransparentOpacity : 1F;
             TransparencyButton.Index = IsTransparent ? 131 : 130;
 
-#if ANDROID
+#if ANDROID || IOS
             // 手机端小地图在 v1.5 被强制隐藏过，持久化设置里 Visible 仍是 false，
             // base.ApplySettings 会把它盖回去，所以这里再强制显示一次；尺寸也固定回手机档位，
             // 避免 PC 端的自定义尺寸把右上角 HUD 按钮压住。
@@ -129,7 +129,7 @@ namespace Client.Scenes.Views
             AllowResize = true;
             CloseButton.Visible = false;
 
-#if ANDROID
+#if ANDROID || IOS
             Size = AndroidMiniMapSize;
 #else
             Size = DefaultMiniMapSize;
@@ -306,8 +306,16 @@ namespace Client.Scenes.Views
                 AllowResize = true;
             }
 
-            ScaleX = Image.Size.Width / (float)GameScene.Game.MapControl.Width;
-            ScaleY = Image.Size.Height / (float)GameScene.Game.MapControl.Height;
+            if (GameScene.Game.MapControl.Width <= 0 || GameScene.Game.MapControl.Height <= 0)
+            {
+                ScaleX = 0;
+                ScaleY = 0;
+            }
+            else
+            {
+                ScaleX = Image.Size.Width / (float)GameScene.Game.MapControl.Width;
+                ScaleY = Image.Size.Height / (float)GameScene.Game.MapControl.Height;
+            }
 
             foreach (NPCInfo ob in Globals.NPCInfoList.Binding)
                 Update(ob);
@@ -618,7 +626,9 @@ namespace Client.Scenes.Views
 
             if (MapObject.User.ObjectID != ob.ObjectID) return;
 
-            Image.Location = new Point(-control.Location.X + Area.Width / 2, -control.Location.Y + Area.Height / 2);
+            Image.Location = new Point(
+                -control.Location.X - control.Size.Width / 2 + Panel.Size.Width / 2,
+                -control.Location.Y - control.Size.Height / 2 + Panel.Size.Height / 2);
 
             ClipMap();
 
@@ -639,7 +649,9 @@ namespace Client.Scenes.Views
             DXControl control;
             if (!MapInfoObjects.TryGetValue(data, out control)) return;
 
-            Image.Location = new Point(-control.Location.X + Area.Width / 2, -control.Location.Y + Area.Height / 2);
+            Image.Location = new Point(
+                -control.Location.X - control.Size.Width / 2 + Panel.Size.Width / 2,
+                -control.Location.Y - control.Size.Height / 2 + Panel.Size.Height / 2);
 
             ClipMap();
         }

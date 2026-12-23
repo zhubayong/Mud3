@@ -2010,6 +2010,14 @@ BorderInformation = new[]
             Parent?.InvalidateChildCache();
         }
 
+        public virtual void RefreshForLanguageChange()
+        {
+            InvalidateChildCache();
+
+            for (int i = 0; i < Controls.Count; i++)
+                Controls[i]?.RefreshForLanguageChange();
+        }
+
         protected void InvalidateParentChildCache()
         {
             if (CacheInParent)

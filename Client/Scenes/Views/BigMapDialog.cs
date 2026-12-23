@@ -23,12 +23,9 @@ namespace Client.Scenes.Views
         private const int ScrollBarWidth = 19;
         private const int ScrollBarGap = 2;
         private const int MaximumVisibleRows = 24;
-        // Keeps the map, side panel, and window chrome within the native 1024px footer artwork.
-        private const int MaximumMapWidth = 740;
-        private const int MaximumMapHeight = 520;
         private const int SelectionSize = 15;
 
-#if ANDROID
+#if ANDROID || IOS
         /// <summary>单击地图后延迟收起的时间点：留出一个双击窗口，好让第二下派发出双击/双触。</summary>
         private DateTime _hideAfterClickAt = DateTime.MinValue;
 
@@ -76,54 +73,12 @@ namespace Client.Scenes.Views
             Zoom = 1f;
             Image.FixedSize = false;
 
-            var minWidth = 320;
-            var minHeight = 240;
-
-            var maxWidth = Math.Min(MaximumMapWidth, Math.Max(minWidth, GameScene.Game.UISize.Width - SidePanelWidth - SidePanelGap - 60));
-            var maxHeight = MaximumMapHeight;
-
-            _MapClientSize = new Size(Math.Min(Math.Max(Image.Size.Width, minWidth), maxWidth), Math.Min(Math.Max(Image.Size.Height, minHeight), maxHeight));
-            UpdateWindowSize();
-
-            var imageLargerThanPanel = (Image.Size.Width > maxWidth || Image.Size.Height > maxHeight);
-
-            Image.Movable = imageLargerThanPanel;
-            Image.IgnoreMoveBounds = imageLargerThanPanel;
-
-            var locationX = (Image.Size.Width - Panel.Size.Width) / 2;
-            var locationY = (Image.Size.Height - Panel.Size.Height) / 2;
-
-            Point defaultImageLocation = new Point(-locationX, -locationY);
-
-            Image.Location = new Point(-locationX, -locationY);
-
-            // "重新居中"始终可用：查看其他地图时切回本图；已在本图时把视图重新对准玩家（放大后有用）
             RecenterButton.Enabled = true;
 
-            Location = new Point((GameScene.Game.UISize.Width - Size.Width) / 2, (GameScene.Game.UISize.Height - Size.Height) / 2);
-
-            Size size = GetMapSize(SelectedInfo.FileName);
-            ScaleX = Image.Size.Width / (float)size.Width;
-            ScaleY = Image.Size.Height / (float)size.Height;
-
-            Image.Location = SelectedInfo == GameScene.Game.MapControl.MapInfo
-                ? GetUserCentredImageLocation(defaultImageLocation)
-                : defaultImageLocation;
-
-            foreach (NPCInfo ob in Globals.NPCInfoList.Binding)
-                Update(ob);
-
-            foreach (MovementInfo ob in Globals.MovementInfoList.Binding)
-                Update(ob);
-
-            foreach (ClientObjectData ob in GameScene.Game.DataDictionary.Values)
-                Update(ob);
-
+            ApplyLayoutSize();
+            RefreshMapMarkers();
             RefreshSidePanel();
             RefreshAutoPathRoute();
-
-            // 切图后保持 4/5 窗口尺寸，并按当前缩放适配整图
-            ApplyLayoutSize();
         }
 
         private Point GetUserCentredImageLocation(Point fallbackLocation)
@@ -166,7 +121,7 @@ namespace Client.Scenes.Views
             }
             else
             {
-#if ANDROID
+#if ANDROID || IOS
                 _hideAfterClickAt = DateTime.MinValue;
 #endif
                 Visible = false;
@@ -331,6 +286,7 @@ namespace Client.Scenes.Views
                 Parent = Panel,
                 LibraryFile = LibraryFile.MiniMap,
                 PixelPerfect = true,
+                StretchToSize = true,
                 Movable = true,
                 IgnoreMoveBounds = true,
                 Clip = true
@@ -522,30 +478,14 @@ namespace Client.Scenes.Views
             int chromeW = Size.Width > ClientArea.Width ? (Size.Width - ClientArea.Width) : 18;
             int chromeH = Size.Height > ClientArea.Height ? (Size.Height - ClientArea.Height) : (HeaderSize + FooterSize + 10);
 
-            int maxWinW = Math.Max(520, Math.Min(ui.Width - 20, (int)Math.Round(ui.Width * 0.94f)));
-            int maxWinH = Math.Max(380, Math.Min(ui.Height - 20, (int)Math.Round(ui.Height * 0.90f)));
-
-            int availMapW = Math.Max(260, maxWinW - chromeW - SidePanelWidth - SidePanelGap);
-            int availMapH = Math.Max(260, maxWinH - chromeH);
-
-            int targetMapW = availMapW;
-            int targetMapH = availMapH;
-
+            Size natural = Size.Empty;
             if (SelectedInfo != null && Image?.Library != null)
             {
-                Size natural = Image.Library.GetSize(SelectedInfo.MiniMap);
-                if (natural.Width > 0 && natural.Height > 0)
-                {
-                    // 按原始宽高比完整装入可用视口（contain），保证整张地图全览且无多余黑边
-                    float fit = Math.Min(availMapW / (float)natural.Width, availMapH / (float)natural.Height);
-                    if (fit <= 0F) fit = 1F;
-
-                    targetMapW = Math.Max(320, (int)Math.Round(natural.Width * fit));
-                    targetMapH = Math.Max(320, (int)Math.Round(natural.Height * fit));
-                }
+                natural = Image.Library.GetSize(SelectedInfo.MiniMap);
             }
 
-            _MapClientSize = new Size(Math.Min(availMapW, targetMapW), Math.Min(availMapH, targetMapH));
+            _MapClientSize = ImageLayoutHelper.ComputeAdaptiveMapPanelSize(
+                natural, ui, chromeW, chromeH, SidePanelWidth, SidePanelGap);
             UpdateWindowSize();
 
             Location = new Point(Math.Max(0, (ui.Width - Size.Width) / 2),
@@ -580,6 +520,7 @@ namespace Client.Scenes.Views
 
             Image.FixedSize = true;
             Image.Size = scaled;
+            Image.PixelPerfect = scaled.Width >= natural.Width && scaled.Height >= natural.Height;
 
             bool scrollable = scaled.Width > Panel.Size.Width || scaled.Height > Panel.Size.Height;
             Image.Movable = scrollable;
@@ -901,7 +842,7 @@ namespace Client.Scenes.Views
             }
 
             // PC 端保持原样：左键单击什么都不做，只有双击才自动寻路（见 Image_MouseDoubleClick）。
-#if ANDROID
+#if ANDROID || IOS
             // 左键单击大地图 = 走到那一格（手机端主要靠这一下）
             if ((e.Button & MouseButtons.Left) != MouseButtons.Left) return;
 
@@ -949,7 +890,7 @@ namespace Client.Scenes.Views
         {
             if (e.Button != MouseButtons.Left || SelectedInfo == null) return;
 
-#if ANDROID
+#if ANDROID || IOS
             _lastTapAt = DateTime.MinValue;
             _hideAfterClickAt = DateTime.MinValue;
 #endif
@@ -969,7 +910,7 @@ namespace Client.Scenes.Views
         {
             if (SelectedInfo == null) return;
 
-#if ANDROID
+#if ANDROID || IOS
             // 手机端单触那一下已经让 MapControl 自己走了一步，这里停掉，交给服务器的自动寻路（可跨图/绕障碍）
             GameScene.Game.MapControl.CancelWalk();
 #endif
@@ -986,7 +927,7 @@ namespace Client.Scenes.Views
         {
             if (!IsVisible || Size.Width == 0 || Size.Height == 0) return;
 
-#if ANDROID
+#if ANDROID || IOS
             // 单击后延迟收起（给双击让路）：只在真正可见时判定，避免隐藏后继续走计时
             if (_hideAfterClickAt != DateTime.MinValue && CEnvir.Now >= _hideAfterClickAt)
             {
@@ -1290,11 +1231,6 @@ namespace Client.Scenes.Views
                     colour = Color.Lime;
                     if (control is DXMapInfoControl playerControl)
                         playerControl.Hollow = true;
-
-                    if (SelectedInfo == GameScene.Game.MapControl.MapInfo)
-                    {
-                        RecenterButton.Enabled = false;
-                    }
 
                     var overlay = DXMapInfoControl.GetOverlay(control);
 

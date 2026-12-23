@@ -660,13 +660,18 @@ namespace Client.Scenes.Views
                 offset += 1 + match.Groups["ID"].Length;
             }
 
+            if (ranges.Count == 0) return;
+
+            using DrawTextExtensions.WordRegionLayout wordLayout = DrawTextExtensions.CreateWordRegionLayout(
+                label.Text, label.Font, label.DrawFormat, label.Size.Width);
+
             for (int i = 0; i < ranges.Count; i++)
             {
                 if (!int.TryParse(matches[i].Groups["ID"].Value, out int index)) continue;
                 ClientUserItem item = items.FirstOrDefault(e => e.Index == index);
                 if (item == null) continue;
 
-                List<ButtonInfo> buttons = DrawTextExtensions.GetWordRegionsNew(label.Text, label.Font, label.DrawFormat, label.Size.Width, ranges[i].First, ranges[i].Length);
+                List<ButtonInfo> buttons = wordLayout.GetRegions(ranges[i].First, ranges[i].Length);
 
                 List<DXLabel> labels = new List<DXLabel>();
 

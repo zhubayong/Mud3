@@ -108,7 +108,7 @@ namespace Client.Controls
             SmoothMoveCheckBox.Checked = Config.SmoothMove;
             ClipMouseCheckBox.Checked = Config.ClipMouse;
             DebugLabelCheckBox.Checked = Config.DebugLabel;
-            LanguageComboBox.ListBox.SelectItem(Config.Language);
+            LanguageComboBox.ListBox.SelectItem(CEnvir.NormalizeLanguageCode(Config.Language));
             RenderingPipelineComboBox.ListBox.SelectItem(Config.RenderingPipeline);
             WindowScaleComboBox.ListBox.SelectItem(Config.WindowScalePercent);
             UIScaleComboBox.ListBox.SelectItem(Config.UIScalePercent);
@@ -528,10 +528,10 @@ namespace Client.Controls
                 if (Config.VSync == VSyncCheckBox.Checked) return;
 
                 Config.VSync = VSyncCheckBox.Checked;
-#if ANDROID
+#if ANDROID || IOS
                 // 交换链重建推迟到下一帧起点（CEnvir.GameLoop）。在此处同步重建会闪退：
                 // 本帧还没画完，旧交换链图像已被销毁，gfxstream 报 Failed to unbox VkImage 并终止模拟器。
-                ZirconDroidApp.AndroidHost.Log($"config: vsync -> {Config.VSync}, swapchain rebuild deferred");
+                MobileHostBridge.Log($"config: vsync -> {Config.VSync}, swapchain rebuild deferred");
                 RenderingPipelineManager.RequestDeviceReset();
 #else
                 RenderingPipelineManager.ResetDevice();
@@ -591,25 +591,32 @@ namespace Client.Controls
                 Border = false,
                 Background = { Visible = true }
             };
+            LanguageComboBox.SelectedLabel.BypassTraditionalConversion = true;
             LanguageComboBox.SelectedItemChanged += (o, e) =>
             {
-                if (LanguageComboBox.SelectedItem is not string language || string.Equals(Config.Language, language, StringComparison.Ordinal)) return;
+                if (LanguageComboBox.SelectedItem is not string language || string.Equals(CEnvir.NormalizeLanguageCode(Config.Language), language, StringComparison.Ordinal)) return;
 
                 Config.Language = language;
 
                 CEnvir.LoadLanguage();
+                CEnvir.NotifyLanguageChanged();
 
                 if (CEnvir.Connection != null && CEnvir.Connection.ServerConnected)
                     CEnvir.Enqueue(new C.SelectLanguage { Language = Config.Language });
             };
 
-            foreach (string language in Globals.Languages)
-                new DXListBoxItem
-                {
-                    Parent = LanguageComboBox.ListBox,
-                    Label = { Text = language },
-                    Item = language
-                };
+            new DXListBoxItem
+            {
+                Parent = LanguageComboBox.ListBox,
+                Label = { Text = "简体中文", BypassTraditionalConversion = true },
+                Item = "Chinese"
+            };
+            new DXListBoxItem
+            {
+                Parent = LanguageComboBox.ListBox,
+                Label = { Text = "繁體中文", BypassTraditionalConversion = true },
+                Item = "TraditionalChinese"
+            };
             displayUsabilitySection.AddControl(CEnvir.Language.CommonControlConfigWindowGraphicsTabLanguageLabel, LanguageComboBox);
 
             #endregion

@@ -1197,7 +1197,7 @@ namespace Client.Scenes.Views
 
         private int GetCurrentLine()
         {
-#if ANDROID
+#if ANDROID || IOS
             // 安卓没有 Win32 EDIT 控件，EM_GETFIRSTVISIBLELINE 无从查询，user32.dll 也不存在
             // （调用会抛 DllNotFoundException，导致启动阶段构造本对话框直接崩溃）。
             // 这里用托管字段维护"首行行号"，纯展示用途，滚动条照样能联动。
@@ -1210,7 +1210,7 @@ namespace Client.Scenes.Views
         const int EM_GETFIRSTVISIBLELINE = 0x00CE;
         const int EM_LINESCROLL = 0x00B6;
 
-#if ANDROID
+#if ANDROID || IOS
         private int _noticeFirstVisibleLine;
 #else
         [DllImport("user32.dll")]
@@ -1222,7 +1222,7 @@ namespace Client.Scenes.Views
             int line = GetCurrentLine();
             if (line == lineIndex) return;
 
-#if ANDROID
+#if ANDROID || IOS
             _noticeFirstVisibleLine = lineIndex;
 #else
             SendMessage(NoticeTextBox.TextBox.Handle, EM_LINESCROLL, 0, lineIndex - GetCurrentLine());

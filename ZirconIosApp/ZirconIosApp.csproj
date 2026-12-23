@@ -1,0 +1,55 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0-ios</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <Nullable>disable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <SupportedOSPlatformVersion>18.1</SupportedOSPlatformVersion>
+    <ApplicationId>com.strata.mud3.ios</ApplicationId>
+    <ApplicationTitle>Zircon</ApplicationTitle>
+    <ApplicationDisplayVersion>1.0.0</ApplicationDisplayVersion>
+    <ApplicationVersion>1</ApplicationVersion>
+    <RuntimeIdentifiers>ios-arm64</RuntimeIdentifiers>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <NoWarn>CA1416;CS0618;SYSLIB0051</NoWarn>
+    <CodesignEntitlements>Entitlements.plist</CodesignEntitlements>
+    <MtouchLink>SdkOnly</MtouchLink>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="*.cs" />
+    <!-- Shared client logic is linked exactly like the Android shell does; the
+         designer-generated Properties folder is replaced by IosResourcesShim. -->
+    <Compile Include="..\Client\**\*.cs"
+             Exclude="..\Client\Program.cs;..\Client\Properties\**;..\Client\bin\**;..\Client\obj\**"
+             Link="Client\%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\LibraryCore\LibraryCore.csproj" />
+    <ProjectReference Include="..\RenderingCore\RenderingCore.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Sentry" Version="4.13.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The bundle places assets at the paths expected by the client:
+         Rendering/SilkVulkan/Shaders/*.spv and Data/*.Zl. -->
+    <BundleResource Include="Assets\**\*">
+      <Link>%(RecursiveDir)%(Filename)%(Extension)</Link>
+    </BundleResource>
+    <BundleResource Include="PrivacyInfo.xcprivacy" />
+  </ItemGroup>
+
+  <ItemGroup Condition="Exists('../Vendor/MoltenVK/MoltenVK.xcframework')">
+    <NativeReference Include="../Vendor/MoltenVK/MoltenVK.xcframework">
+      <Kind>Framework</Kind>
+      <SmartLink>false</SmartLink>
+      <ForceLoad>true</ForceLoad>
+    </NativeReference>
+  </ItemGroup>
+
+</Project>

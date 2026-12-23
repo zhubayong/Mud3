@@ -75,7 +75,7 @@ namespace Client.Scenes.Views
                 {
                     if (item == null || !item.Qiyong) continue;
 
-                    DXTab tab = BuildItemTab(item);
+                    DXTab tab = BuildItemTab(item, ItemTabs.Count);
 
                     if (tab != null) ItemTabs.Add(tab);
                 }
@@ -92,6 +92,9 @@ namespace Client.Scenes.Views
             ContentLabel.Visible = false;
 
             TabControl.SelectedTab = ItemTabs[0];
+
+            for (int i = 0; i < ItemTabs.Count; i++)
+                ApplyTabColorStyle(ItemTabs[i], i);
 
             Relayout();
         }
@@ -112,7 +115,7 @@ namespace Client.Scenes.Views
             ItemTabs.Clear();
         }
 
-        private DXTab BuildItemTab(HuodonglanItem item)
+        private DXTab BuildItemTab(HuodonglanItem item, int tabIndex)
         {
             if (TabControl == null || TabControl.IsDisposed) return null;
 
@@ -122,7 +125,12 @@ namespace Client.Scenes.Views
                 Border = true,
             };
 
+            ApplyTabColorStyle(tab, tabIndex);
+
             tab.TabButton.Label.Text = string.IsNullOrEmpty(item.Biaoti) ? "活动" : item.Biaoti;
+
+            if (TryGetTabColorStyle(tabIndex, out _, out _, out _))
+                tab.SelectedChanged += (o, e) => ApplyTabColorStyle(tab, tabIndex);
 
             DXControl icon = CreateItemIcon(tab, item);
 
@@ -144,6 +152,51 @@ namespace Client.Scenes.Views
             LayoutItemTab(tab);
 
             return tab;
+        }
+
+        private static bool TryGetTabColorStyle(int tabIndex, out Color backColour, out Color foreColour, out Color inactiveBorderColour)
+        {
+            switch (tabIndex)
+            {
+                case 1: // 第二栏：黄底紫色字
+                    backColour = Color.Yellow;
+                    foreColour = Color.Purple;
+                    inactiveBorderColour = Color.FromArgb(180, 150, 0);
+                    return true;
+
+                case 2: // 第三栏：绿底红色字
+                    backColour = Color.Green;
+                    foreColour = Color.Red;
+                    inactiveBorderColour = Color.DarkGreen;
+                    return true;
+
+                default:
+                    backColour = Color.Empty;
+                    foreColour = Color.Empty;
+                    inactiveBorderColour = Color.Empty;
+                    return false;
+            }
+        }
+
+        private static void ApplyTabColorStyle(DXTab tab, int tabIndex)
+        {
+            if (tab == null || tab.IsDisposed || tab.TabButton == null || tab.TabButton.IsDisposed) return;
+            if (!TryGetTabColorStyle(tabIndex, out Color backColour, out Color foreColour, out Color inactiveBorderColour)) return;
+
+            DXButton button = tab.TabButton;
+            button.UseSolidBackground = true;
+            button.DrawTexture = true;
+            button.BackColour = backColour;
+            button.ForeColour = Color.White;
+            button.Border = true;
+            button.BorderColour = tab.Selected ? Color.White : inactiveBorderColour;
+            button.Opacity = 1F;
+
+            if (button.Label != null && !button.Label.IsDisposed)
+            {
+                button.Label.Outline = false;
+                button.Label.ForeColour = foreColour;
+            }
         }
 
         /// <summary>

@@ -1,20 +1,31 @@
-# 构建产物
-bin/
-obj/
+# Build outputs
+**/bin/
+**/obj/
 .vs/
+.idea/
+.vscode/
 *.user
+*.suo
 *.log
 
-# 测试账号 / 调试开关（明文凭据，严禁入库）
-autologin.txt
-autologin.txt.sample
-newaccount.txt
-gm_autologin.txt
-server.txt
-enter.txt
-gm_enter.txt
+# Native third-party SDK (fetched in CI)
+Vendor/MoltenVK/
 
-# 签名材料（证书与密码只放仓库外 D:\Mud3_Source\Keys）
+# Secrets, certificates, local test credentials (NEVER commit)
+Keys/
 *.jks
 *.keystore
+*.p12
+*.pfx
+*.mobileprovision
+*.cer
+*.key
+*.pem
 pass.txt
+autologin.txt
+newaccount.txt
+server.txt
+
+# OS artifacts
+.DS_Store
+Thumbs.db

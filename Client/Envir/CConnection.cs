@@ -186,9 +186,9 @@ namespace Client.Envir
         {
             LoginScene login = DXControl.ActiveScene as LoginScene;
 
-#if ANDROID
+#if ANDROID || IOS
             // 真机排查用：建号结果同样写进应用日志
-            ZirconDroidApp.AndroidHost.Log($"new account result: {p.Result} (code={(int)p.Result})");
+            MobileHostBridge.Log($"new account result: {p.Result} (code={(int)p.Result})");
 #endif
 
             if (login == null) return;
@@ -502,9 +502,9 @@ namespace Client.Envir
         {
             LoginScene login = DXControl.ActiveScene as LoginScene;
 
-#if ANDROID
+#if ANDROID || IOS
             // 真机排查用：把服务端返回的登录结果写进应用日志
-            ZirconDroidApp.AndroidHost.Log($"login result: {p.Result} (code={(int)p.Result})");
+            MobileHostBridge.Log($"login result: {p.Result} (code={(int)p.Result})");
 #endif
 
             if (login == null) return;
@@ -592,13 +592,13 @@ namespace Client.Envir
                         Config.RememberedPassword = login.LoginBox.PasswordTextBox.TextBox?.Text ?? string.Empty;
                     }
 
-#if ANDROID
-                    ZirconDroidApp.AndroidHost.Log($"login success, characters={p.Characters?.Count ?? 0}, disposing login scene");
+#if ANDROID || IOS
+                    MobileHostBridge.Log($"login success, characters={p.Characters?.Count ?? 0}, disposing login scene");
 #endif
                     login.Dispose();
 
-#if ANDROID
-                    ZirconDroidApp.AndroidHost.Log("login scene disposed, switching to select scene");
+#if ANDROID || IOS
+                    MobileHostBridge.Log("login scene disposed, switching to select scene");
 #endif
                     DXSoundManager.Stop(SoundIndex.LoginScene2);
                     DXSoundManager.Play(SoundIndex.SelectScene);
@@ -656,8 +656,8 @@ namespace Client.Envir
         {
             SelectScene select = DXControl.ActiveScene as SelectScene;
 
-#if ANDROID
-            ZirconDroidApp.AndroidHost.Log($"new character result: {p.Result} (code={(int)p.Result})");
+#if ANDROID || IOS
+            MobileHostBridge.Log($"new character result: {p.Result} (code={(int)p.Result})");
 #endif
 
             if (select == null) return;

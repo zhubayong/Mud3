@@ -1,6 +1,8 @@
 using Shared.Rendering;
 using Library;
+#if !IOS
 using SharpDX.DirectSound;
+#endif
 using System;
 using System.Collections.Generic;
 
@@ -11,7 +13,9 @@ namespace Client.Envir
     {
         private const string SoundPath = @".\Sound\";
 
+#if !IOS
         public static DirectSound Device;
+#endif
         public static bool Error;
 
         #region SoundList
@@ -1061,6 +1065,12 @@ namespace Client.Envir
 
         public static void Create()
         {
+#if IOS
+            // iOS currently uses the silent DXSound implementation. AVAudioEngine can be
+            // initialized here once real audio playback is scheduled for a later phase.
+            Error = false;
+            AdjustVolume();
+#else
             if (_soundCreateFailed || Error) return;   // 无音频设备时只试一次，避免每帧刷异常
 
             try
@@ -1075,6 +1085,7 @@ namespace Client.Envir
                 CEnvir.SaveException(ex);
                 Error = true;
             }
+#endif
         }
 
         public static void Play(SoundIndex index)
@@ -1162,6 +1173,7 @@ namespace Client.Envir
                 sounds[i].DisposeSoundBuffer();
             }
 
+#if !IOS
             if (Device != null)
             {
                 if (!Device.IsDisposed)
@@ -1171,6 +1183,7 @@ namespace Client.Envir
 
                 Device = null;
             }
+#endif
         }
     }
 

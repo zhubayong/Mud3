@@ -4,4 +4,10 @@
     <TargetFramework>net10.0</TargetFramework>
   </PropertyGroup>
 
+  <ItemGroup>
+    <EmbeddedResource Include="Localization\Dictionaries\st_characters.txt" LogicalName="Library.Localization.Dictionaries.st_characters.txt" />
+    <EmbeddedResource Include="Localization\Dictionaries\st_phrases.txt" LogicalName="Library.Localization.Dictionaries.st_phrases.txt" />
+    <EmbeddedResource Include="Localization\Dictionaries\mir3_glossary.txt" LogicalName="Library.Localization.Dictionaries.mir3_glossary.txt" />
+  </ItemGroup>
+
 </Project>

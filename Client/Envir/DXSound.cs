@@ -1,4 +1,5 @@
-﻿using Shared.Rendering;
+﻿#if !IOS
+using Shared.Rendering;
 using SharpDX.DirectSound;
 using System;
 using System.Collections.Generic;
@@ -276,3 +277,39 @@ namespace Client.Envir
         }
     }
 }
+#endif
+
+#if IOS
+using Shared.Rendering;
+using System;
+
+namespace Client.Envir
+{
+    /// <summary>
+    /// iOS silent audio fallback. The full implementation above stays compiled for the
+    /// desktop and Android hosts; iOS keeps the public surface so gameplay code is
+    /// host-agnostic. AVAudioEngine can be wired behind Play/Stop in a later phase.
+    /// </summary>
+    public sealed class DXSound : ISoundCacheItem
+    {
+        public string FileName { get; set; }
+        public DateTime ExpireTime { get; set; }
+        public bool Loop { get; set; }
+        public SoundType SoundType { get; set; }
+        public int Volume { get; set; }
+
+        public DXSound(string fileName, SoundType type)
+        {
+            FileName = fileName;
+            SoundType = type;
+            Volume = DXSoundManager.GetVolume(type);
+        }
+
+        public void Play() { }
+        public void Stop() { }
+        public void DisposeSoundBuffer() { ExpireTime = DateTime.MinValue; }
+        public void SetVolume() { Volume = DXSoundManager.GetVolume(SoundType); }
+        public void UpdateFlags() { }
+    }
+}
+#endif

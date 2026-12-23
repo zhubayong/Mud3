@@ -6,6 +6,7 @@ using Client.Scenes;
 using Client.Scenes.Views;
 using Client.UserModels;
 using Library;
+using Library.Localization;
 using Library.Network;
 using Library.SystemModels;
 using MirDB;
@@ -76,6 +77,8 @@ namespace Client.Envir
 
         public static StringMessages Language { get; set; }
 
+        public static event Action LanguageChanged;
+
 
         static CEnvir()
         {
@@ -99,18 +102,49 @@ namespace Client.Envir
             if (args == null || args.Length == 0) return;
         }
 
+        /// <summary>将任意历史/地区语言标识归一化为 "Chinese" 或 "TraditionalChinese"。</summary>
+        public static string NormalizeLanguageCode(string language)
+        {
+            switch ((language ?? string.Empty).Trim().ToUpperInvariant())
+            {
+                case "TRADITIONALCHINESE":
+                case "ZH-TW":
+                case "ZH_TW":
+                case "ZH-HK":
+                case "ZH_HK":
+                case "ZH-MO":
+                case "ZH_MO":
+                case "ZH-HANT":
+                case "ZH_HANT":
+                case "繁體中文":
+                case "繁体中文":
+                    return "TraditionalChinese";
+                default:
+                    return "Chinese";
+            }
+        }
+
+        /// <summary>按 Config.Language 加载对应静态语言包并同步 ChineseTextConverter.UseTraditional。</summary>
         public static void LoadLanguage()
         {
-            switch (Config.Language.ToUpper())
+            // 本服为中文服：历史 ini 里 Language=English 的客户端也统一走中文，
+            // 避免升级后老客户端整片 UI 变英文（2026-11-24）。
+            if (NormalizeLanguageCode(Config.Language) == "TraditionalChinese")
             {
-                // 本服为中文服：历史 ini 里 Language=English 的客户端也统一走中文，
-                // 避免升级后老客户端整片 UI 变英文（2026-11-24）。
-                case "ENGLISH":
-                case "CHINESE":
-                default:
-                    Language = GetMessages<ChineseMessages>();
-                    break;
+                Language = GetMessages<TraditionalChineseMessages>();
+                ChineseTextConverter.UseTraditional = true;
             }
+            else
+            {
+                Language = GetMessages<ChineseMessages>();
+                ChineseTextConverter.UseTraditional = false;
+            }
+        }
+
+        /// <summary>触发语言变更事件，通知当前场景与已打开弹窗刷新文本纹理与布局。</summary>
+        public static void NotifyLanguageChanged()
+        {
+            LanguageChanged?.Invoke();
         }
 
         /// <summary>
@@ -197,8 +231,8 @@ namespace Client.Envir
             // 在控件的 CheckedChanged 里当场重建，会导致本帧后续绘制引用已销毁的交换链图像，安卓上直接闪退。
             if (RenderingPipelineManager.ApplyPendingDeviceReset())
             {
-#if ANDROID
-                ZirconDroidApp.AndroidHost.Log("render: deferred device reset applied at frame start");
+#if ANDROID || IOS
+                MobileHostBridge.Log("render: deferred device reset applied at frame start");
 #endif
                 return;
             }
@@ -507,7 +541,7 @@ namespace Client.Envir
 
                     FixMissingMonsterImages();
 
-#if ANDROID
+#if ANDROID || IOS
                     // 移动端画布尺寸是宿主按屏幕宽高比算出来的（AndroidHost.ApplyGameSizeForScreen）。
                     // 这里绝不能走下面那段"就近吸附到预设分辨率"的逻辑：预设列表是 PC 的 16:9/4:3
                     // 模式，20:9 的屏幕一旦被吸附过去，左右立刻又冒出几百像素黑边，画面重新变小。
@@ -671,6 +705,11 @@ namespace Client.Envir
                         break;
                 }
             }
+
+            // D 键已改作唤出 @菜单，旧配置里裸 D 绑定的自动奔跑自动迁移为 Ctrl+D
+            KeyBindInfo autoRunBind = KeyBinds.Binding.FirstOrDefault(x => x.Action == KeyBindAction.AutoRunToggle);
+            if (autoRunBind != null && autoRunBind.Key1 == Keys.D && !autoRunBind.Control1 && !autoRunBind.Alt1 && !autoRunBind.Shift1)
+                autoRunBind.Control1 = true;
         }
 
         public static void ResetKeyBind(KeyBindAction action)
@@ -834,6 +873,7 @@ namespace Client.Envir
                 case KeyBindAction.AutoRunToggle:
                     bind.Category = "Functions";
                     bind.Key1 = Keys.D;
+                    bind.Control1 = true;
                     break;
                 case KeyBindAction.ChangeChatMode:
                     bind.Category = "Functions";

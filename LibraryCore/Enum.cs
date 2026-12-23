@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.ComponentModel;
 
 namespace Library
@@ -517,6 +517,7 @@ namespace Library
         Material = 46,
 
         /// <summary>恢复石（HP/MP 恢复石，装备在护身符位）。</summary>
+        [Description("恢复石")]
         RecoveryStone = 48
     }
 
@@ -1473,6 +1474,18 @@ namespace Library
 
         //Mon59
 
+
+        //Mon60 (遗忘森林原生怪物)
+        CursedTree = 600,
+        PlagueSpore = 601,
+        EyeTreeMonster = 604,
+        GroundRoot = 605,
+        WanJieGhostKing = 607,
+
+        //Mon61 (遗忘森林原生怪物)
+        WoodCarvedGhost = 610,
+        FaceSpider = 611,
+        RottenFruit = 614,
 
         //Flag
         CastleFlag = 1000

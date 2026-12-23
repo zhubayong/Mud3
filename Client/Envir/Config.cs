@@ -14,7 +14,7 @@ namespace Client.Envir
 
         // 登录服务器地址：桌面端连本机/内网，Android 包直连正式服务器。
         // 这里用编译期常量，客户端在没有 Zircon.ini 时就直接用这组值（UseNetworkConfig=false 走的就是它）。
-#if ANDROID
+#if ANDROID || IOS
         public const string DefaultIPAddress = "mir3.roote.cn";
         public const int DefaultPort = 9540;
 #else

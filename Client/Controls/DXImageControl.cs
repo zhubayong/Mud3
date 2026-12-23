@@ -113,6 +113,12 @@ namespace Client.Controls
 
         #endregion
 
+        #region StretchToSize
+
+        public bool StretchToSize { get; set; }
+
+        #endregion
+
         #region Scale
 
         #endregion
@@ -395,7 +401,19 @@ namespace Client.Controls
             if (PixelPerfect)
                 RenderingPipelineManager.SetTextureFilter(TextureFilterMode.None);
 
-            PresentTexture(texture, sourceRectangle, Parent, drawArea, IsEnabled ? ForeColour : Color.FromArgb(75, 75, 75), this, 0, 0, 1f, IntersectParent);
+            Color drawColour = IsEnabled ? ForeColour : Color.FromArgb(75, 75, 75);
+            if (StretchToSize && FixedSize)
+            {
+                Rectangle sourceBounds = sourceRectangle ?? new Rectangle(0, 0, image.Width, image.Height);
+                if (ImageLayoutHelper.TryComputeStretchedDrawRects(sourceBounds, drawArea, ClipArea, IntersectParent, out Rectangle stretchedSource, out RectangleF stretchedDest))
+                {
+                    RenderingPipelineManager.DrawTexture(texture, stretchedSource, stretchedDest, drawColour);
+                }
+            }
+            else
+            {
+                PresentTexture(texture, sourceRectangle, Parent, drawArea, drawColour, this, 0, 0, 1f, IntersectParent);
+            }
 
             if (PixelPerfect)
                 RenderingPipelineManager.SetTextureFilter(oldTextureFilter);

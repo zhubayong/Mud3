@@ -586,7 +586,7 @@ namespace Client.Scenes
 
             MainPanel = new MainPanel { Parent = this };
 
-#if ANDROID
+#if ANDROID || IOS
             // 手机端用原生 HUD（摇杆/技能键/血蓝条）替代 PC 的底部状态栏，
             // 否则 PC 面板会压在摇杆和技能键下面，既挡视线又误触。
             MainPanel.Visible = false;
@@ -700,7 +700,7 @@ namespace Client.Scenes
             BeltBox = new BeltDialog
             {
                 Parent = this,
-#if ANDROID
+#if ANDROID || IOS
                 Visible = false,
 #endif
             };
@@ -749,7 +749,7 @@ namespace Client.Scenes
             MiniMapBox = new MiniMapDialog
             {
                 Parent = this,
-#if ANDROID
+#if ANDROID || IOS
                 // 手机端也要看得到周围地形：v1.5 曾把小地图关掉，现在恢复。
                 // 位置由 ResolutionChanged 统一放在右上角，HUD 侧边按钮已相应下移让位。
                 Visible = true,
@@ -1487,6 +1487,8 @@ namespace Client.Scenes
             }
         }
 
+        private DateTime _dKeyMenuTime;
+
         public override void OnKeyDown(KeyEventArgs e)
         {
             base.OnKeyDown(e);
@@ -1498,6 +1500,28 @@ namespace Client.Scenes
                 MapControl.ShadowPixelShaderEnabled = !MapControl.ShadowPixelShaderEnabled;
                 ReceiveChat($"Shadow pixel shader: {(MapControl.ShadowPixelShaderEnabled ? "ON" : "OFF")}", MessageType.System);
                 e.Handled = true;
+                return;
+            }
+
+            if (!e.Control && !e.Alt && !e.Shift && e.KeyCode == Keys.D)
+            {
+                e.Handled = true;
+                if (!Observer && CEnvir.Connection != null && CEnvir.Now >= _dKeyMenuTime)
+                {
+                    _dKeyMenuTime = CEnvir.Now.AddMilliseconds(300);
+                    if (NPCBox != null && NPCBox.Visible)
+                    {
+                        NPCBox.Visible = false;
+                    }
+                    else
+                    {
+                        CEnvir.Enqueue(new C.Chat
+                        {
+                            Text = "@菜单",
+                            LinkedItemIndexes = new List<int>(),
+                        });
+                    }
+                }
                 return;
             }
 
@@ -2701,6 +2725,9 @@ namespace Client.Scenes
                             socketPurityText = "极高";
 
                         builder.AddLine($"纯度：{socketPurityText}", MouseItem.CurrentDurability == 0 ? Color.Red : Color.White);
+                        break;
+                    case ItemType.RecoveryStone:
+                        builder.AddLine($"剩余次数：{Math.Round(MouseItem.CurrentDurability / 1000M)}/{Math.Round(MouseItem.MaxDurability / 1000M)} 次", durabilityColour);
                         break;
                     default:
                         if (MouseItem.Info.StackSize == 1)

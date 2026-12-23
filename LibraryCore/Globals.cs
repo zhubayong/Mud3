@@ -153,6 +153,7 @@ namespace Library
         {
             "English",
             "Chinese",
+            "TraditionalChinese",
         };
 
         public static List<decimal> ExperienceList = new List<decimal>

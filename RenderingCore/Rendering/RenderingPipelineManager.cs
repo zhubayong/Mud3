@@ -10,14 +10,14 @@ namespace Shared.Rendering
 {
     public static partial class RenderingPipelineManager
     {
-#if ANDROID
+#if ANDROID || IOS
         private const string DefaultPipelineId = RenderingPipelineIds.SilkVulkan;
 #else
         private const string DefaultPipelineId = RenderingPipelineIds.SilkDXD3D11;
 #endif
         private static readonly Dictionary<string, Func<IRenderingPipeline>> PipelineFactories = new(StringComparer.OrdinalIgnoreCase)
         {
-#if !ANDROID
+#if !(ANDROID || IOS)
             { RenderingPipelineIds.SilkDXD3D11, () => new SilkD3D11.SilkD3D11RenderingPipeline() },
 #endif
             { RenderingPipelineIds.SilkVulkan, () => new SilkVulkan.SilkVulkanRenderingPipeline() }

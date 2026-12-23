@@ -305,6 +305,9 @@ namespace Library
             // 元宝充值收款码库：index 0=微信，index 1=支付宝（由 ZDApp/make_paycode_lib.py 生成）
             [LibraryFile.PayCode] = @"Data\PayCode.Zl",
 
+            [LibraryFile.Mon_60] = @"Data\Mon-60.Zl",
+            [LibraryFile.Mon_61] = @"Data\Mon-61.Zl",
+
             [LibraryFile.Magic] = @"Data\Magic.Zl",
             [LibraryFile.MagicEx] = @"Data\MagicEx.Zl",
             [LibraryFile.MagicEx2] = @"Data\MagicEx2.Zl",
@@ -837,5 +840,7 @@ namespace Library
         Mon_157,    // 自定义怪物外观库：Data\Mon-157.Zl（追加于末尾）
         Mon_153,    // 自定义怪物外观库：Data\Mon-153.Zl（追加于末尾）
         PayCode,    // 元宝充值收款码库：Data\PayCode.Zl（追加于末尾）
+        Mon_60,     // 遗忘森林原生怪物库：Data\Mon-60.Zl（追加于末尾）
+        Mon_61,     // 遗忘森林原生怪物库：Data\Mon-61.Zl（追加于末尾）
     }
 }

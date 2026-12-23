@@ -231,6 +231,8 @@ namespace Client.Controls
 
         public DXLabel Label { get; private set; }
         public Point ImageOffset { get; set; }
+        /// <summary>纯色背景模式：为 true 时跳过贴图按钮绘制，改用 DXControl.BackColour + Border 绘制。</summary>
+        public bool UseSolidBackground { get; set; }
 
         public override void OnIsEnabledChanged(bool oValue, bool nValue)
         {
@@ -308,6 +310,8 @@ namespace Client.Controls
         }
         protected override void DrawMirTexture()
         {
+            if (UseSolidBackground) return;
+
             RenderTexture texture = default;
             Rectangle? sourceRectangle = null;
 
@@ -437,6 +441,12 @@ namespace Client.Controls
 
         public void UpdateForeColour()
         {
+            if (UseSolidBackground)
+            {
+                ForeColour = Color.White;
+                return;
+            }
+
             if (!IsEnabled)
             {
                 ForeColour = Color.FromArgb(51, 51, 51);

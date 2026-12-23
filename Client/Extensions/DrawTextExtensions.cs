@@ -38,106 +38,254 @@ namespace Client.Extensions
         [GeneratedRegex("\\[(?<Text>.*?):(?<ID>.+?)\\]", RegexOptions.Compiled)]
         public static partial Regex ButtonRegex();
 
-        public static List<ButtonInfo> GetWordRegionsNew(string text, Font font, TextFormatFlags flags, int width, int index, int length)
+        [GeneratedRegex(@"(?<Words>\S+)", RegexOptions.Compiled)]
+        private static partial Regex WordsRegex();
+
+        public sealed class WordRegionLayout : IDisposable
         {
-            List<ButtonInfo> regions = new List<ButtonInfo>();
-
-            float rasterScale = Math.Max(1F, CEnvir.Target?.TextRasterScale ?? 1F);
-            using Font rasterFont = RenderingPipelineManager.CreatePixelFont(font, rasterScale);
-            Size measureBounds = new Size(
-                Math.Max(1, (int)Math.Ceiling(width * rasterScale)),
-                Math.Max(1, (int)Math.Ceiling(9999 * rasterScale)));
-
-            Size Measure(string value) => RenderingPipelineManager.MeasureText(value, rasterFont, measureBounds, flags);
-            int ToLogicalPosition(int value) => (int)Math.Round(value / rasterScale, MidpointRounding.AwayFromZero);
-            int ToLogicalLength(int value) => (int)Math.Ceiling(value / rasterScale);
-
-            Size tSize = Measure("A");
-            int physicalLineHeight = tSize.Height;
-            int h = ToLogicalLength(physicalLineHeight);
-            int leading = tSize.Width - (Measure("AA").Width - tSize.Width);
-
-            int lineStart = 0;
-            int lastHeight = physicalLineHeight;
-
-            Regex regex = new Regex(@"(?<Words>\S+)", RegexOptions.Compiled);
-
-            MatchCollection matches = regex.Matches(text);
-
-            List<CharacterRange> ranges = new List<CharacterRange>();
-
-            foreach (Match match in matches)
-                ranges.Add(new CharacterRange(match.Index, match.Length));
-
-            ButtonInfo currentInfo = null;
-
-            //If Word Wrap enabled.
-            foreach (CharacterRange range in ranges)
+            private readonly struct WordEntry
             {
-                int height = Measure(text.Substring(0, range.First + range.Length)).Height;
+                public readonly int First;
+                public readonly int Length;
+                public readonly int LineStart;
+                public readonly int PhysicalHeight;
+                public readonly bool StartsNewLine;
 
-                if (range.First >= index + length) break;
-
-                if (height > lastHeight)
+                public WordEntry(int first, int length, int lineStart, int physicalHeight, bool startsNewLine)
                 {
-                    lineStart = range.First; // New Line was formed record from start.
-                    lastHeight = height;
-
-                    //This Word is on a new line and therefore must start at 0.
-                    //We do NOT know its length on this new line but since its on a new line it will be easy to measure.
-
-                    if (range.First >= index)
-                    {
-                        //We need to capture this word
-                        //It needs to be a new Rectangle.
-                        Rectangle region = new Rectangle
-                        {
-                            X = 0,
-                            Y = ToLogicalPosition(height - physicalLineHeight),
-                            Width = ToLogicalLength(Measure(text.Substring(range.First, range.Length)).Width),
-                            Height = h,
-                        };
-                        currentInfo = new ButtonInfo { Region = region, Index = range.First, Length = range.Length };
-                        regions.Add(currentInfo);
-                    }
-                }
-                else
-                {
-                    //it is on the same Line IT Must be able to contain ALL of the letters. (Word Wrap)
-                    //just need to know the length of the word and the Length of the start of the line to the start of the word
-
-                    if (range.First >= index)
-                    {
-                        if (currentInfo == null)
-                        {
-                            int physicalX = Measure(text.Substring(lineStart, range.First - lineStart)).Width;
-                            if (physicalX > 0)
-                                physicalX -= leading;
-
-                            Rectangle region = new Rectangle
-                            {
-                                X = ToLogicalPosition(physicalX),
-                                Y = ToLogicalPosition(height - physicalLineHeight),
-                                Width = ToLogicalLength(Measure(text.Substring(range.First, range.Length)).Width),
-                                Height = h,
-                            };
-
-                            currentInfo = new ButtonInfo { Region = region, Index = range.First, Length = range.Length };
-                            regions.Add(currentInfo);
-                        }
-                        else
-                        {
-                            //Measure Current.Index to range.First + Length
-                            currentInfo.Length = range.First + range.Length - currentInfo.Index;
-                            currentInfo.Region.Width = ToLogicalLength(Measure(text.Substring(currentInfo.Index, currentInfo.Length)).Width);
-                        }
-                        //We need to capture this word.
-                        //ADD to any previous rects otherwise create new ?
-                    }
+                    First = first;
+                    Length = length;
+                    LineStart = lineStart;
+                    PhysicalHeight = physicalHeight;
+                    StartsNewLine = startsNewLine;
                 }
             }
 
-            return regions;
+            private readonly string _text;
+            private readonly TextFormatFlags _flags;
+            private readonly float _rasterScale;
+            private readonly Font _rasterFont;
+            private readonly Size _measureBounds;
+            private readonly int _physicalLineHeight;
+            private readonly int _logicalLineHeight;
+            private readonly int _leading;
+            private readonly List<WordEntry> _words;
+
+            internal WordRegionLayout(string text, Font font, TextFormatFlags flags, int width)
+            {
+                _text = text ?? string.Empty;
+                _flags = flags;
+                _rasterScale = Math.Max(1F, CEnvir.Target?.TextRasterScale ?? 1F);
+                _rasterFont = RenderingPipelineManager.CreatePixelFont(font, _rasterScale);
+                _measureBounds = new Size(
+                    Math.Max(1, (int)Math.Ceiling(width * _rasterScale)),
+                    Math.Max(1, (int)Math.Ceiling(9999 * _rasterScale)));
+
+                Size tSize = Measure("A");
+                _physicalLineHeight = tSize.Height;
+                _logicalLineHeight = ToLogicalLength(_physicalLineHeight);
+                _leading = tSize.Width - (Measure("AA").Width - tSize.Width);
+                int lineStep = Math.Max(1, Measure("A\nA").Height - _physicalLineHeight);
+
+                _words = BuildWords(lineStep);
+            }
+
+            private Size Measure(string value) =>
+                RenderingPipelineManager.MeasureText(value, _rasterFont, _measureBounds, _flags);
+
+            private int ToLogicalPosition(int value) =>
+                (int)Math.Round(value / _rasterScale, MidpointRounding.AwayFromZero);
+
+            private int ToLogicalLength(int value) =>
+                (int)Math.Ceiling(value / _rasterScale);
+
+            private List<WordEntry> BuildWords(int lineStep)
+            {
+                List<WordEntry> words = new List<WordEntry>();
+                if (string.IsNullOrEmpty(_text))
+                    return words;
+
+                MatchCollection matches = WordsRegex().Matches(_text);
+                if (matches.Count == 0)
+                    return words;
+
+                int matchIndex = 0;
+                int lineStart = 0;
+                int lastHeight = _physicalLineHeight;
+                int baseHeight = 0;
+                int paraStart = 0;
+                int textLen = _text.Length;
+
+                while (paraStart <= textLen && matchIndex < matches.Count)
+                {
+                    int lfIndex = _text.IndexOf('\n', paraStart);
+                    int nextParaStart = lfIndex >= 0 ? lfIndex + 1 : textLen + 1;
+                    int paraEnd = lfIndex >= 0 ? lfIndex : textLen;
+                    if (paraEnd > paraStart && _text[paraEnd - 1] == '\r')
+                        paraEnd--;
+
+                    int paraWordStart = matchIndex;
+                    while (matchIndex < matches.Count && matches[matchIndex].Index < paraEnd)
+                        matchIndex++;
+                    int paraWordEnd = matchIndex;
+
+                    int paraLen = paraEnd - paraStart;
+                    if (paraLen == 0)
+                    {
+                        baseHeight += lineStep;
+                        paraStart = nextParaStart;
+                        continue;
+                    }
+
+                    string paraText = paraStart == 0 && paraEnd == textLen
+                        ? _text
+                        : _text.Substring(paraStart, paraLen);
+                    int paraHeight = Measure(paraText).Height;
+
+                    if (paraWordEnd > paraWordStart)
+                    {
+                        if (paraHeight <= _physicalLineHeight)
+                        {
+                            int wordHeight = baseHeight + _physicalLineHeight;
+                            for (int i = paraWordStart; i < paraWordEnd; i++)
+                            {
+                                Match match = matches[i];
+                                bool startsNewLine = wordHeight > lastHeight;
+                                if (startsNewLine)
+                                {
+                                    lineStart = match.Index;
+                                    lastHeight = wordHeight;
+                                }
+                                words.Add(new WordEntry(match.Index, match.Length, lineStart, wordHeight, startsNewLine));
+                            }
+                        }
+                        else
+                        {
+                            for (int i = paraWordStart; i < paraWordEnd; i++)
+                            {
+                                Match match = matches[i];
+                                int localEnd = match.Index + match.Length - paraStart;
+                                int localHeight = localEnd == paraLen
+                                    ? paraHeight
+                                    : Measure(paraText.Substring(0, localEnd)).Height;
+                                int wordHeight = baseHeight + localHeight;
+                                bool startsNewLine = wordHeight > lastHeight;
+                                if (startsNewLine)
+                                {
+                                    lineStart = match.Index;
+                                    lastHeight = wordHeight;
+                                }
+                                words.Add(new WordEntry(match.Index, match.Length, lineStart, wordHeight, startsNewLine));
+                            }
+                        }
+                    }
+
+                    baseHeight += paraHeight > 0 ? (paraHeight - _physicalLineHeight + lineStep) : lineStep;
+                    paraStart = nextParaStart;
+                }
+
+                return words;
+            }
+
+            public List<ButtonInfo> GetRegions(int index, int length)
+            {
+                List<ButtonInfo> regions = new List<ButtonInfo>();
+                if (length <= 0 || _words.Count == 0)
+                    return regions;
+
+                int end = index + length;
+
+                // Binary search for the first word with First >= index.
+                int lo = 0;
+                int hi = _words.Count;
+                while (lo < hi)
+                {
+                    int mid = lo + ((hi - lo) >> 1);
+                    if (_words[mid].First < index)
+                        lo = mid + 1;
+                    else
+                        hi = mid;
+                }
+
+                ButtonInfo currentInfo = null;
+                for (int i = lo; i < _words.Count; i++)
+                {
+                    WordEntry word = _words[i];
+                    if (word.First >= end)
+                        break;
+
+                    if (word.StartsNewLine)
+                    {
+                        FinalizeWidth(currentInfo);
+                        currentInfo = new ButtonInfo
+                        {
+                            Region = new Rectangle
+                            {
+                                X = 0,
+                                Y = ToLogicalPosition(word.PhysicalHeight - _physicalLineHeight),
+                                Width = 0,
+                                Height = _logicalLineHeight,
+                            },
+                            Index = word.First,
+                            Length = word.Length,
+                        };
+                        regions.Add(currentInfo);
+                    }
+                    else if (currentInfo == null)
+                    {
+                        int physicalX = word.First > word.LineStart
+                            ? Measure(_text.Substring(word.LineStart, word.First - word.LineStart)).Width
+                            : 0;
+                        if (physicalX > 0)
+                            physicalX -= _leading;
+
+                        currentInfo = new ButtonInfo
+                        {
+                            Region = new Rectangle
+                            {
+                                X = ToLogicalPosition(physicalX),
+                                Y = ToLogicalPosition(word.PhysicalHeight - _physicalLineHeight),
+                                Width = 0,
+                                Height = _logicalLineHeight,
+                            },
+                            Index = word.First,
+                            Length = word.Length,
+                        };
+                        regions.Add(currentInfo);
+                    }
+                    else
+                    {
+                        currentInfo.Length = word.First + word.Length - currentInfo.Index;
+                    }
+                }
+
+                FinalizeWidth(currentInfo);
+                return regions;
+            }
+
+            private void FinalizeWidth(ButtonInfo info)
+            {
+                if (info == null)
+                    return;
+
+                info.Region.Width = ToLogicalLength(Measure(_text.Substring(info.Index, info.Length)).Width);
+            }
+
+            public void Dispose()
+            {
+                _rasterFont?.Dispose();
+            }
+        }
+
+        public static WordRegionLayout CreateWordRegionLayout(string text, Font font, TextFormatFlags flags, int width)
+        {
+            return new WordRegionLayout(text, font, flags, width);
+        }
+
+        public static List<ButtonInfo> GetWordRegionsNew(string text, Font font, TextFormatFlags flags, int width, int index, int length)
+        {
+            using WordRegionLayout layout = new WordRegionLayout(text, font, flags, width);
+            return layout.GetRegions(index, length);
         }
 
     }

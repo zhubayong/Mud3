@@ -699,7 +699,7 @@ namespace Client.Scenes
         {
             if (LoginBox == null || LoginBox.IsDisposed) return;
 
-#if ANDROID
+#if ANDROID || IOS
             float scale = LoginPanelLayoutHelper.ComputeScale(Size, LoginBox.Size, enableScaling: true);
             int bottomMargin = LoginPanelLayoutHelper.DefaultBottomMargin;
 #else
@@ -710,7 +710,7 @@ namespace Client.Scenes
             LoginBox.ApplyPanelScale(scale);
             LoginBox.Location = LoginPanelLayoutHelper.ComputePanelLocation(Size, LoginBox.Size, scale, bottomMargin);
 
-#if ANDROID
+#if ANDROID || IOS
             CEnvir.DebugLog?.Invoke(
                 $"login panel layout: scene={Size.Width}x{Size.Height} base={LoginBox.Size.Width}x{LoginBox.Size.Height} " +
                 $"scale={scale:F2} loc={LoginBox.Location.X},{LoginBox.Location.Y} scaledBounds={LoginBox.ScaledDisplayArea}");

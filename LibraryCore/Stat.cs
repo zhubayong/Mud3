@@ -1,4 +1,4 @@
-using Library.Network;
+﻿using Library.Network;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -906,6 +906,11 @@ namespace Library
 
         [StatDescription(Title = "持续时间", Mode = StatType.Time)]
         Duration = 10000,
+
+        [StatDescription(Title = "每次恢复HP", Format = "+{0}", Mode = StatType.Default)]
+        RecoveryStoneHP = 70001,
+        [StatDescription(Title = "每次恢复MP", Format = "+{0}", Mode = StatType.Default)]
+        RecoveryStoneMP = 70002,
     }
 
     public enum StatSource

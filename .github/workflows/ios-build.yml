@@ -1,0 +1,75 @@
+name: ios-build
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'ZirconIosApp/**'
+      - 'RenderingCore/**'
+      - 'Client/**'
+      - 'LibraryCore/**'
+      - 'Tests/**'
+      - 'scripts/build-ios-mac.sh'
+      - '.github/workflows/ios-build.yml'
+      - 'Zircon.iOS.sln'
+
+jobs:
+  build-ios:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show Xcode & macOS environment
+        run: |
+          sw_vers
+          ls -d /Applications/Xcode*.app || true
+          xcode-select -p
+          xcodebuild -version
+
+      - name: Install .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Install iOS workload
+        run: |
+          dotnet --info
+          dotnet workload install ios
+
+      - name: Fetch MoltenVK v1.4.2
+        run: |
+          set -euo pipefail
+          rm -rf /tmp/moltenvk-extract Vendor/MoltenVK
+          mkdir -p /tmp/moltenvk-extract Vendor/MoltenVK
+          curl -fL --retry 3 \
+            https://github.com/KhronosGroup/MoltenVK/releases/download/v1.4.2/MoltenVK-all.tar \
+            -o /tmp/MoltenVK-all.tar
+          tar -xf /tmp/MoltenVK-all.tar -C /tmp/moltenvk-extract
+          FOUND="$(find /tmp/moltenvk-extract -type d -path '*/dynamic/MoltenVK.xcframework' | head -n 1 || true)"
+          if [ -z "${FOUND}" ]; then
+            FOUND="$(find /tmp/moltenvk-extract -type d -name 'MoltenVK.xcframework' | head -n 1 || true)"
+          fi
+          if [ -z "${FOUND}" ]; then
+            echo "ERROR: MoltenVK.xcframework not found in archive" >&2
+            find /tmp/moltenvk-extract -maxdepth 4 -print
+            exit 1
+          fi
+          echo "Using MoltenVK: ${FOUND}"
+          cp -R "${FOUND}" Vendor/MoltenVK/MoltenVK.xcframework
+          ls -la Vendor/MoltenVK/MoltenVK.xcframework
+
+      - name: Build iOS app (unsigned, macOS + Xcode)
+        env:
+          ENABLE_CODE_SIGNING: 'false'
+        run: bash scripts/build-ios-mac.sh
+
+      - name: Upload build output
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: zircon-ios-arm64-unsigned
+          path: ZirconIosApp/bin/Release/net10.0-ios/ios-arm64/
+          if-no-files-found: warn
+          retention-days: 14

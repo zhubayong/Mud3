@@ -1,7 +1,10 @@
-﻿using Silk.NET.Core;
+using Silk.NET.Core;
 using Silk.NET.Shaderc;
 using Silk.NET.Vulkan;
 using Silk.NET.Vulkan.Extensions.KHR;
+#if IOS
+using Silk.NET.Vulkan.Extensions.EXT;
+#endif
 using System;
 using System.Collections.Generic;
 using System.Drawing;
@@ -22,6 +25,21 @@ using VkImageLayout = Silk.NET.Vulkan.ImageLayout;
 using VkImageType = Silk.NET.Vulkan.ImageType;
 using VkSemaphore = Silk.NET.Vulkan.Semaphore;
 
+#if IOS
+namespace Shared.Rendering.SilkVulkan
+{
+    /// <summary>
+    /// VK_KHR_portability_enumeration has no commands, so Silk.NET 2.23.0 does not
+    /// generate an extension wrapper for it. Keep its name and the matching
+    /// InstanceCreateFlags bit in one place for the MoltenVK instance setup.
+    /// </summary>
+    internal static class KhrPortabilityEnumeration
+    {
+        internal const string ExtensionName = "VK_KHR_portability_enumeration";
+    }
+}
+#endif
+
 namespace Shared.Rendering.SilkVulkan
 {
     public sealed unsafe class SilkVulkanRenderingPipeline : IRenderingPipeline
@@ -33,6 +51,7 @@ namespace Shared.Rendering.SilkVulkan
         private const uint MaxSpriteBatchInstances = 8192;
         private const ulong DynamicVertexBufferSize = 16 * 1024 * 1024;
         private const uint MaxTextureDescriptors = 8192;
+        private const string KhrPortabilitySubsetExtensionName = "VK_KHR_portability_subset";
         private const string TextureVertexShaderFileName = "Texture.vert";
         private const string TextureFragmentShaderFileName = "Texture.frag";
         private const string LineVertexShaderFileName = "Line.vert";
@@ -58,6 +77,8 @@ namespace Shared.Rendering.SilkVulkan
         private KhrWin32Surface _win32SurfaceApi;
 #if ANDROID
         private KhrAndroidSurface _androidSurfaceApi;
+#elif IOS
+        private ExtMetalSurface _metalSurfaceApi;
 #endif
         private KhrSwapchain _swapchainApi;
         private Instance _instance;
@@ -415,7 +436,7 @@ namespace Shared.Rendering.SilkVulkan
 
         public void ResetDevice()
         {
-#if ANDROID
+#if ANDROID || IOS
             // 安卓上没有可样式化、可定位的窗口，画布尺寸由宿主（AndroidHost.ApplyGameSizeForScreen）决定，
             // surface 是 2400x1080 这类真实屏幕尺寸。原实现会走 ApplyWindowStyle/ApplyWindowBounds，
             // 把 shim 的 ClientSize 改成 Config.GameSize（如 1812x768），与真实 surface 不一致，
@@ -454,7 +475,7 @@ namespace Shared.Rendering.SilkVulkan
 
         private void EnsureValidGameSize()
         {
-#if ANDROID
+#if ANDROID || IOS
             // 安卓宿主的画布尺寸是按屏幕宽高比算的（AndroidHost.ApplyGameSizeForScreen），
             // 例如 20:9 的屏是 1812x768。这里一旦按 PC 的预设分辨率（1366x768/1600x900/1024x768…）
             // 做"就近吸附"，画布宽高比就被改回 16:9 或 4:3，视口按高度缩放后左右又出现几百像素黑边。
@@ -1078,6 +1099,8 @@ namespace Shared.Rendering.SilkVulkan
             _win32SurfaceApi?.Dispose();
 #if ANDROID
             _androidSurfaceApi?.Dispose();
+#elif IOS
+            _metalSurfaceApi?.Dispose();
 #endif
 
             if (_instance.Handle != IntPtr.Zero)
@@ -1246,13 +1269,20 @@ namespace Shared.Rendering.SilkVulkan
             byte* surfaceExtension = ToUtf8(KhrSurface.ExtensionName);
 #if ANDROID
             byte* platformSurfaceExtension = ToUtf8(KhrAndroidSurface.ExtensionName);
+#elif IOS
+            byte* platformSurfaceExtension = ToUtf8(ExtMetalSurface.ExtensionName);
+            byte* portabilityExtension = ToUtf8(KhrPortabilityEnumeration.ExtensionName);
 #else
             byte* platformSurfaceExtension = ToUtf8(KhrWin32Surface.ExtensionName);
 #endif
 
             try
             {
+#if IOS
+                byte*[] extensions = { surfaceExtension, platformSurfaceExtension, portabilityExtension };
+#else
                 byte*[] extensions = { surfaceExtension, platformSurfaceExtension };
+#endif
                 fixed (byte** extensionPtr = extensions)
                 {
                     ApplicationInfo appInfo = new ApplicationInfo
@@ -1270,7 +1300,10 @@ namespace Shared.Rendering.SilkVulkan
                         SType = StructureType.InstanceCreateInfo,
                         PApplicationInfo = &appInfo,
                         EnabledExtensionCount = (uint)extensions.Length,
-                        PpEnabledExtensionNames = extensionPtr
+                        PpEnabledExtensionNames = extensionPtr,
+#if IOS
+                        Flags = InstanceCreateFlags.EnumeratePortabilityBitKhr
+#endif
                     };
 
                     Check(_vk.CreateInstance(in createInfo, null, out _instance), "create Vulkan instance");
@@ -1282,6 +1315,9 @@ namespace Shared.Rendering.SilkVulkan
                 FreeUtf8(engineName);
                 FreeUtf8(surfaceExtension);
                 FreeUtf8(platformSurfaceExtension);
+#if IOS
+                FreeUtf8(portabilityExtension);
+#endif
             }
 
             if (!_vk.TryGetInstanceExtension(_instance, out _surfaceApi))
@@ -1290,6 +1326,9 @@ namespace Shared.Rendering.SilkVulkan
 #if ANDROID
             if (!_vk.TryGetInstanceExtension(_instance, out _androidSurfaceApi))
                 throw new InvalidOperationException("VK_KHR_android_surface is unavailable.");
+#elif IOS
+            if (!_vk.TryGetInstanceExtension(_instance, out _metalSurfaceApi))
+                throw new InvalidOperationException("VK_EXT_metal_surface is unavailable.");
 #else
             if (!_vk.TryGetInstanceExtension(_instance, out _win32SurfaceApi))
                 throw new InvalidOperationException("VK_KHR_win32_surface is unavailable.");
@@ -1306,6 +1345,18 @@ namespace Shared.Rendering.SilkVulkan
             };
 
             Check(_androidSurfaceApi.CreateAndroidSurface(_instance, in createInfo, null, out _surface), "create Android Vulkan surface");
+#elif IOS
+            IntPtr layer = VulkanHost.NativeLayer != IntPtr.Zero ? VulkanHost.NativeLayer : VulkanHost.NativeWindow;
+            if (layer == IntPtr.Zero)
+                throw new InvalidOperationException("iOS CAMetalLayer handle is unavailable.");
+
+            MetalSurfaceCreateInfoEXT createInfo = new MetalSurfaceCreateInfoEXT
+            {
+                SType = StructureType.MetalSurfaceCreateInfoExt,
+                PLayer = (nint*)layer
+            };
+
+            Check(_metalSurfaceApi.CreateMetalSurface(_instance, in createInfo, null, out _surface), "create iOS Metal Vulkan surface");
 #else
             Win32SurfaceCreateInfoKHR createInfo = new Win32SurfaceCreateInfoKHR
             {
@@ -1558,10 +1609,22 @@ namespace Shared.Rendering.SilkVulkan
         {
             float priority = 1F;
             byte* swapchainExtension = ToUtf8(KhrSwapchain.ExtensionName);
+#if IOS
+            bool usePortabilitySubset = _vk.IsDeviceExtensionPresent(_physicalDevice, KhrPortabilitySubsetExtensionName);
+            byte* portabilitySubsetExtension = usePortabilitySubset ? ToUtf8(KhrPortabilitySubsetExtensionName) : null;
+#endif
 
             try
             {
+#if IOS
+                int extensionCount = usePortabilitySubset ? 2 : 1;
+                byte*[] extensions = new byte*[extensionCount];
+                extensions[0] = swapchainExtension;
+                if (usePortabilitySubset)
+                    extensions[1] = portabilitySubsetExtension;
+#else
                 byte*[] extensions = { swapchainExtension };
+#endif
                 fixed (byte** extensionPtr = extensions)
                 {
                     DeviceQueueCreateInfo queueCreateInfo = new DeviceQueueCreateInfo
@@ -1594,6 +1657,10 @@ namespace Shared.Rendering.SilkVulkan
             finally
             {
                 FreeUtf8(swapchainExtension);
+#if IOS
+                if (portabilitySubsetExtension != null)
+                    FreeUtf8(portabilitySubsetExtension);
+#endif
             }
 
             _vk.GetDeviceQueue(_device, _graphicsQueueFamilyIndex, 0, out _graphicsQueue);
@@ -1809,7 +1876,7 @@ namespace Shared.Rendering.SilkVulkan
                     return format;
             }
 
-#if ANDROID
+#if ANDROID || IOS
             // Android swapchains often do not expose UNORM BGRA (SRGB variants are common).
             // Accept the closest available format so the swapchain can be created; the render pass
             // and image views follow _swapchainFormat, so the pipeline stays consistent.
@@ -2016,7 +2083,13 @@ namespace Shared.Rendering.SilkVulkan
             string[] candidates = new[]
             {
                 Path.Combine(baseDirectory, "Rendering", "SilkVulkan", "Shaders", fileName),
-                Path.Combine(currentDirectory, "Rendering", "SilkVulkan", "Shaders", fileName)
+                Path.Combine(currentDirectory, "Rendering", "SilkVulkan", "Shaders", fileName),
+#if IOS
+                // In an app bundle AppContext.BaseDirectory is the .app directory; include
+                // the assembly directory as a fallback for framework-hosted test builds.
+                Path.Combine(Path.GetDirectoryName(typeof(SilkVulkanRenderingPipeline).Assembly.Location) ?? baseDirectory,
+                    "Rendering", "SilkVulkan", "Shaders", fileName),
+#endif
             };
 
             foreach (string candidate in candidates)
@@ -3678,8 +3751,8 @@ namespace Shared.Rendering.SilkVulkan
             return Color.FromArgb(255, r, g, b);
         }
 
-#if ANDROID
-        // Android has no Win32 message queue: the shim Application.Run pump drives the frame tick,
+#if ANDROID || IOS
+        // Mobile targets have no Win32 message queue: the shim Application.Run pump drives the frame tick,
         // so keep looping (GameLoop is single-frame and paced by LimitFrameRate) until Exit is requested.
         private static bool AppStillIdle => !Application.HasExited;
 #else

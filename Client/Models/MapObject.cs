@@ -5373,6 +5373,7 @@ namespace Client.Models
         {
             // NameColour/Title changes can replace the shared label without changing Name.
             highlightName = null;
+            bool bypass = Race == ObjectType.Player;
             if (Race is ObjectType.Player && Caption is not null)
             {
                 CaptionLabel = new DXLabel
@@ -5384,6 +5385,7 @@ namespace Client.Models
                     Text = Caption,
                     IsControl = false,
                     IsVisible = true,
+                    BypassTraditionalConversion = bypass,
                 };
             }
 
@@ -5396,7 +5398,8 @@ namespace Client.Models
                 if (!NameLabels.TryGetValue(Name, out List<DXLabel> names))
                     NameLabels[Name] = names = new List<DXLabel>();
 
-                NameLabel = names.FirstOrDefault(x => x.ForeColour == NameColour && x.BackColour == Color.Empty);
+                NameLabel = names.FirstOrDefault(x => x.ForeColour == NameColour && x.BackColour == Color.Empty
+                    && x.BypassTraditionalConversion == bypass);
 
                 if (NameLabel == null)
                 {
@@ -5408,6 +5411,7 @@ namespace Client.Models
                         Text = Name,
                         IsControl = false,
                         IsVisible = true,
+                        BypassTraditionalConversion = bypass,
                     };
 
                     NameLabel.Disposing += (o, e) => names.Remove((DXLabel)o);
@@ -5438,7 +5442,8 @@ namespace Client.Models
                 if (!NameLabels.TryGetValue(title, out List<DXLabel> titles))
                     NameLabels[title] = titles = new List<DXLabel>();
 
-                TitleNameLabel = titles.FirstOrDefault(x => x.ForeColour == NameColour && x.BackColour == Color.Empty);
+                TitleNameLabel = titles.FirstOrDefault(x => x.ForeColour == NameColour && x.BackColour == Color.Empty
+                    && x.BypassTraditionalConversion == bypass);
 
                 if (TitleNameLabel == null)
                 {
@@ -5450,6 +5455,7 @@ namespace Client.Models
                         Text = title,
                         IsControl = false,
                         IsVisible = true,
+                        BypassTraditionalConversion = bypass,
                     };
 
                     TitleNameLabel.Disposing += (o, e) => titles.Remove((DXLabel)o);

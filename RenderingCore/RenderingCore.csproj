@@ -1,7 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFrameworks>net10.0-windows8.0;net10.0-android</TargetFrameworks>
-    <SupportedOSPlatformVersion Condition="'$(TargetFramework)'=='net10.0-android'">26</SupportedOSPlatformVersion>
+    <TargetFrameworks Condition="$([MSBuild]::IsOSPlatform('Windows')) OR '$(IncludeWindowsTfm)'=='true'">net10.0-windows8.0</TargetFrameworks>
+    <TargetFrameworks Condition="$([MSBuild]::IsOSPlatform('OSX')) AND '$(IncludeWindowsTfm)'!=''">$(TargetFrameworks);net10.0-ios</TargetFrameworks>
+    <TargetFrameworks Condition="$([MSBuild]::IsOSPlatform('OSX')) AND '$(IncludeWindowsTfm)'==''">net10.0-ios</TargetFrameworks>
+    <TargetFrameworks Condition="!$([MSBuild]::IsOSPlatform('OSX')) AND '$(IncludeIosTfm)'=='true'">$(TargetFrameworks);net10.0-ios</TargetFrameworks>
+    <SupportedOSPlatformVersion Condition="'$(TargetFramework)'=='net10.0-ios'">18.1</SupportedOSPlatformVersion>
     <UseWindowsForms Condition="'$(TargetFramework)'=='net10.0-windows8.0'">true</UseWindowsForms>
     <ImportWindowsDesktopTargets Condition="'$(TargetFramework)'=='net10.0-windows8.0'">true</ImportWindowsDesktopTargets>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
@@ -13,12 +16,14 @@
     <PackageReference Include="Silk.NET.Shaderc" Version="2.23.0" />
     <PackageReference Include="Silk.NET.Vulkan" Version="2.23.0" />
     <PackageReference Include="Silk.NET.Vulkan.Extensions.KHR" Version="2.23.0" />
+    <PackageReference Include="Silk.NET.Vulkan.Extensions.EXT" Version="2.23.0" Condition="'$(TargetFramework)'=='net10.0-ios'" />
   </ItemGroup>
   <ItemGroup>
-    <Compile Remove="Rendering\SharpDXD3D9\**\*.cs" />
-    <Compile Remove="Rendering\SharpDXD3D11\**\*.cs" />
-    <Compile Remove="Rendering\SilkD3D11\**\*.cs" Condition="'$(TargetFramework)'=='net10.0-android'" />
-    <Compile Remove="Shims\Android\**\*.cs" Condition="'$(TargetFramework)'=='net10.0-windows8.0'" />
+    <Compile Remove="Rendering/SharpDXD3D9/**/*.cs" />
+    <Compile Remove="Rendering/SharpDXD3D11/**/*.cs" />
+    <Compile Remove="Rendering/SilkD3D11/**/*.cs" Condition="'$(TargetFramework)'=='net10.0-ios'" />
+    <Compile Remove="Shims/Android/**/*.cs" />
+    <Compile Remove="Shims/iOS/**/*.cs" Condition="'$(TargetFramework)'!='net10.0-ios'" />
   </ItemGroup>
   <ItemGroup>
     <None Update="Rendering\SilkD3D11\Shaders\DropShadowD3D11.hlsl" CopyToOutputDirectory="PreserveNewest" />

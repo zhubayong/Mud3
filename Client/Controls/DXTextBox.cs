@@ -51,7 +51,7 @@ namespace Client.Controls
 
                     int textHeight = TextBox.PreferredHeight;
 
-#if ANDROID
+#if ANDROID || IOS
                     // 安卓：输入框纹理尺寸 = 控件逻辑尺寸（SynchronizeNativeBounds 里
                     // ClientSize/SceneLayoutSize 是 1:1），而字体已按 1x 光栅化，
                     // 所以高度直接用度量值 + 2px 余量即可。
@@ -323,7 +323,7 @@ namespace Client.Controls
         private Font _nativeFont;
         private Font _nativeSourceFont;
         private float _nativeFontScale;
-#if ANDROID
+#if ANDROID || IOS
         private float _androidRasterScale = 1F;
         private float AndroidRasterScale => Math.Max(1F, (CEnvir.Target?.TextRasterScale ?? 1F) * LocalUIScale);
 #endif
@@ -332,7 +332,7 @@ namespace Client.Controls
         {
             if (TextBox == null || Font == null) return;
 
-#if ANDROID
+#if ANDROID || IOS
             // 输入框的纹理尺寸与控件逻辑尺寸 1:1，字也按 1x 出，行高才和框高一致。
             // 2x 光栅化会让 21px 的字塞进 14px 的框，底部被切。
             float scale = 1F;
@@ -402,7 +402,7 @@ namespace Client.Controls
         protected override void CreateTexture()
         {
             SynchronizeNativeBounds();
-#if ANDROID
+#if ANDROID || IOS
             float rasterScale = AndroidRasterScale;
             int texW = Math.Max(1, (int)Math.Ceiling(Math.Max(1, DisplayArea.Width) * rasterScale));
             int texH = Math.Max(1, (int)Math.Ceiling(Math.Max(1, DisplayArea.Height) * rasterScale));
@@ -531,7 +531,7 @@ namespace Client.Controls
         }
 
 
-#if ANDROID
+#if ANDROID || IOS
         // 安卓没有 user32.dll。这里提供同样签名的托管桩，避免 P/Invoke 在运行时抛
         // DllNotFoundException（GuildDialog/CommunicationDialog 启动阶段就会走到）。
         static IntPtr SendMessage(IntPtr hWnd, int Msg, int wParam, int lParam) { return IntPtr.Zero; }
@@ -544,7 +544,7 @@ namespace Client.Controls
         {
             base.OnMouseDown(e);
 
-#if ANDROID
+#if ANDROID || IOS
             // 安卓没有 WinForms 原生 TextBox 可以投递 WM_LBUTTONDOWN，SendMessage(user32) 必然失败，
             // 表现就是"点输入框没反应、键盘弹不出来"。这里直接走客户端自己的焦点机制：
             // SetFocus 会把 ActiveTextBox 指向本控件，AndroidHost.InputTick 再据此呼出软键盘并回写 Text。
@@ -572,7 +572,7 @@ namespace Client.Controls
         {
             base.OnMouseMove(e);
 
-#if ANDROID
+#if ANDROID || IOS
             // 安卓端由 AndroidHost 统一处理输入，不做原生鼠标移动转发
             return;
 #else
@@ -588,7 +588,7 @@ namespace Client.Controls
         {
             base.OnMouseUp(e);
 
-#if !ANDROID
+#if !(ANDROID || IOS)
             if (!TextBox.Visible) return;
 
 
@@ -621,7 +621,7 @@ namespace Client.Controls
 
         private DateTime _lastTextureLog;
 
-#if ANDROID
+#if ANDROID || IOS
         /// <summary>
         /// 安卓专用：直接在控件树里找落在该逻辑点上的输入框。
         /// 桌面端 TextBox 是真实 HWND，系统会把点击自己送给它，所以从不需要这段；
@@ -782,7 +782,7 @@ namespace Client.Controls
             _lastDrawAt = CEnvir.Now;
 
             SynchronizeNativeBounds();
-#if !ANDROID
+#if !(ANDROID || IOS)
             // 桌面端：原生 TextBox 一旦可见就由它自己绘制，DXControl 不再画纹理。
             if (TextBox.Visible) return;
 #endif
@@ -791,7 +791,7 @@ namespace Client.Controls
                 return;
             }
 
-#if ANDROID
+#if ANDROID || IOS
             if (!TextureValid || Math.Abs(_androidRasterScale - AndroidRasterScale) > 0.001F)
 #else
             if (!TextureValid)
@@ -814,7 +814,7 @@ namespace Client.Controls
                     (int)Math.Round((clipped.Top - DisplayArea.Top) * sy),
                     (int)Math.Round((clipped.Right - DisplayArea.Left) * sx),
                     (int)Math.Round((clipped.Bottom - DisplayArea.Top) * sy));
-#if ANDROID
+#if ANDROID || IOS
                 RenderingPipelineManager.DrawTexture(ControlTexture, source, clipped, IsEnabled ? Color.White : Color.FromArgb(75, 75, 75));
 #else
                 RenderingPipelineManager.DrawDpiText(ControlTexture, source, clipped, DisplayArea.Location, false,
@@ -1083,7 +1083,7 @@ namespace Client.Controls
             {
                 base.WndProc(ref m);
 
-#if ANDROID
+#if ANDROID || IOS
                 // EM_POSFROMCHAR 是 Win32 EDIT 消息，安卓取不到光标屏幕坐标，
                 // 自动补全提示文字没有正确落点，这里直接跳过（功能降级，不崩溃）。
                 return;

@@ -2618,6 +2618,70 @@ namespace Client.Models
                         Frames[frame.Key] = frame.Value;
 
                     break;
+                case MonsterImage.CursedTree:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_60, out BodyLibrary);
+                    BodyShape = 0;
+
+                    foreach (KeyValuePair<MirAnimation, Frame> frame in FrameSet.CursedTree)
+                        Frames[frame.Key] = frame.Value;
+
+                    break;
+                case MonsterImage.PlagueSpore:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_60, out BodyLibrary);
+                    BodyShape = 1;
+
+                    foreach (KeyValuePair<MirAnimation, Frame> frame in FrameSet.PlagueSpore)
+                        Frames[frame.Key] = frame.Value;
+
+                    break;
+                case MonsterImage.EyeTreeMonster:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_60, out BodyLibrary);
+                    BodyShape = 4;
+
+                    foreach (KeyValuePair<MirAnimation, Frame> frame in FrameSet.EyeTreeMonster)
+                        Frames[frame.Key] = frame.Value;
+
+                    break;
+                case MonsterImage.GroundRoot:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_60, out BodyLibrary);
+                    BodyShape = 5;
+
+                    foreach (KeyValuePair<MirAnimation, Frame> frame in FrameSet.GroundRoot)
+                        Frames[frame.Key] = frame.Value;
+
+                    break;
+                case MonsterImage.WanJieGhostKing:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_60, out BodyLibrary);
+                    BodyShape = 7;
+
+                    foreach (KeyValuePair<MirAnimation, Frame> frame in FrameSet.WanJieGhostKing)
+                        Frames[frame.Key] = frame.Value;
+
+                    break;
+                case MonsterImage.WoodCarvedGhost:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_61, out BodyLibrary);
+                    BodyShape = 0;
+
+                    foreach (KeyValuePair<MirAnimation, Frame> frame in FrameSet.WoodCarvedGhost)
+                        Frames[frame.Key] = frame.Value;
+
+                    break;
+                case MonsterImage.FaceSpider:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_61, out BodyLibrary);
+                    BodyShape = 1;
+
+                    foreach (KeyValuePair<MirAnimation, Frame> frame in FrameSet.FaceSpider)
+                        Frames[frame.Key] = frame.Value;
+
+                    break;
+                case MonsterImage.RottenFruit:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_61, out BodyLibrary);
+                    BodyShape = 4;
+
+                    foreach (KeyValuePair<MirAnimation, Frame> frame in FrameSet.RottenFruit)
+                        Frames[frame.Key] = frame.Value;
+
+                    break;
                 default:
                     CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_1, out BodyLibrary);
                     BodyShape = 0;
@@ -4201,4 +4265,3 @@ namespace Client.Models
         }
     }
 }
-

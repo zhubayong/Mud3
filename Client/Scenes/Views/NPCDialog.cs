@@ -5,6 +5,7 @@ using Client.Models;
 using Shared.Rendering;
 using Client.UserModels;
 using Library;
+using Library.Localization;
 using Library.SystemModels;
 using System;
 using System.Collections.Generic;
@@ -26,6 +27,22 @@ namespace Client.Scenes.Views
         private readonly Regex C = DrawTextExtensions.ColourRegex();
         private readonly Regex V = DrawTextExtensions.ValueRegex();
 
+        private static Color ParseNpcColor(string raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return Color.White;
+            string value = raw.Trim();
+            if (value[0] == '#')
+            {
+                string hex = value.Substring(1);
+                if (hex.Length == 6 && int.TryParse(hex, System.Globalization.NumberStyles.HexNumber, null, out int rgb))
+                    return Color.FromArgb(255, (rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF);
+                if (hex.Length == 8 && uint.TryParse(hex, System.Globalization.NumberStyles.HexNumber, null, out uint argb))
+                    return Color.FromArgb((int)((argb >> 24) & 0xFF), (int)((argb >> 16) & 0xFF), (int)((argb >> 8) & 0xFF), (int)(argb & 0xFF));
+            }
+            Color named = Color.FromName(value);
+            return named.IsKnownColor ? named : Color.White;
+        }
+
         public NPCPage Page;
         private readonly DXControl PageTextContainer;
         private DXLabel PageText;
@@ -34,6 +51,7 @@ namespace Client.Scenes.Views
         private bool Opened;
 
         private string CurrentPageSay;
+        private string _rawPageSay;
         private bool Rolling = true;
 
         private DXVScrollBar ScrollBar;
@@ -174,11 +192,7 @@ namespace Client.Scenes.Views
             // Render measured logical lines below, so DPI font rounding cannot change wrapping
             // or move the page text away from its separately positioned interactive links.
             PageText.DrawTexture = false;
-
-            // NOTE(android): 试过把正文字号调到 10.5pt 想让黄色按钮行更好点，但按钮行的 Y
-            // 是按 GetWordRegionsNew 的测量值排的，字形实际绘制高度大于测量行高，放大字号只会
-            // 让三行按钮叠得更厉害，所以保持 8pt 不动。真正的修法是让文本度量与绘制同源，
-            // 见交付文档"已知问题 · 对话框按钮行距"。
+            PageText.BypassTraditionalConversion = true;
 
             ScrollBar = new DXVScrollBar
             {
@@ -330,6 +344,27 @@ namespace Client.Scenes.Views
             ScrollBar.MaxValue = PageText.Size.Height - PageTextContainer.Size.Height + 14;
         }
 
+        private void ApplyNpcLanguageAndLayout(bool resetScroll)
+        {
+            if (string.IsNullOrEmpty(_rawPageSay))
+            {
+                CurrentPageSay = string.Empty;
+                PageText.Text = string.Empty;
+                RefreshTextLayout(resetScroll);
+                return;
+            }
+
+            CurrentPageSay = ChineseTextConverter.UseTraditional
+                ? NpcDialogueConverter.ConvertNpcSayText(_rawPageSay)
+                : _rawPageSay;
+
+            string plain = B.Replace(CurrentPageSay, @"${Text}");
+            plain = C.Replace(plain, @"${Text}");
+            PageText.Text = plain;
+
+            RefreshTextLayout(resetScroll);
+        }
+
         public void Response(S.NPCResponse info)
         {
             GameScene.Game.NPCID = info.ObjectID;
@@ -340,11 +375,13 @@ namespace Client.Scenes.Views
             // 脚本自定义对话：正文优先用包的 CustomSay（脚本动态文本），
             // 没有脚本文本时才回落到本地页 Page.Say。
             // CustomSay 里的 [文字:ID] 与本类的 ButtonRegex 完全同构，按钮照常渲染。
-            CurrentPageSay = !string.IsNullOrEmpty(info.CustomSay)
+            string rawPageSay = !string.IsNullOrEmpty(info.CustomSay)
                 ? info.CustomSay
                 : (info.Page != null ? info.Page.Say : string.Empty);
 
-            var text = CurrentPageSay = V.Replace(CurrentPageSay, match =>
+            rawPageSay = NpcDialogueConverter.NormalizeHtmlFontTags(rawPageSay);
+
+            _rawPageSay = V.Replace(rawPageSay, match =>
             {
                 string text = match.Groups["Text"].Value;
                 string defaultText = match.Groups["Default"].Value;
@@ -352,11 +389,7 @@ namespace Client.Scenes.Views
                 return valueItem != null ? valueItem.Value : defaultText;
             });
 
-            text = B.Replace(text, @"${Text}");
-            text = C.Replace(text, @"${Text}");
-            PageText.Text = text;
-
-            RefreshTextLayout(true);
+            ApplyNpcLanguageAndLayout(true);
 
             Opened = true;
 
@@ -602,6 +635,11 @@ namespace Client.Scenes.Views
                 }
             }
 
+            // Build the word layout once for the whole page instead of re-measuring
+            // every prefix for every plain text run, button, and coloured label.
+            using DrawTextExtensions.WordRegionLayout wordLayout = DrawTextExtensions.CreateWordRegionLayout(
+                PageText.Text, PageText.Font, PageText.DrawFormat, PageText.Size.Width);
+
             // Do not draw white copies underneath coloured/link runs: their independently
             // rounded glyph advances can otherwise leave a white fringe at fractional DPI.
             int plainStart = 0;
@@ -610,8 +648,7 @@ namespace Client.Scenes.Views
             {
                 if (range.First > plainStart)
                 {
-                    foreach (ButtonInfo info in DrawTextExtensions.GetWordRegionsNew(PageText.Text, PageText.Font,
-                        PageText.DrawFormat, PageText.Size.Width, plainStart, range.First - plainStart))
+                    foreach (ButtonInfo info in wordLayout.GetRegions(plainStart, range.First - plainStart))
                     {
                         Buttons.Add(CreateTextRun(info, Color.White, false));
                     }
@@ -623,7 +660,7 @@ namespace Client.Scenes.Views
             {
                 var buttonIndex = buttonRanges[i];
 
-                List<ButtonInfo> buttons = DrawTextExtensions.GetWordRegionsNew(PageText.Text, PageText.Font, PageText.DrawFormat, PageText.Size.Width, buttonIndex.Range.First, buttonIndex.Range.Length);
+                List<ButtonInfo> buttons = wordLayout.GetRegions(buttonIndex.Range.First, buttonIndex.Range.Length);
 
                 List<DXLabel> labels = new();
 
@@ -675,7 +712,7 @@ namespace Client.Scenes.Views
                             break;
                         case DXButtonType.Label:
                             {
-                                label.ForeColour = Color.FromName(matchList[index].Groups["Colour"].Value);
+                                label.ForeColour = ParseNpcColor(matchList[index].Groups["Colour"].Value);
                                 label.IsControl = false;
                             }
                             break;
@@ -692,6 +729,14 @@ namespace Client.Scenes.Views
                 return;
 
             RefreshTextLayout(false);
+        }
+
+        public override void RefreshForLanguageChange()
+        {
+            base.RefreshForLanguageChange();
+
+            if (IsVisible && !string.IsNullOrEmpty(_rawPageSay))
+                ApplyNpcLanguageAndLayout(false);
         }
 
         private void RefreshTextLayout(bool resetScroll)
@@ -724,7 +769,8 @@ namespace Client.Scenes.Views
                 Size = info.Region.Size,
                 ForeColour = colour,
                 Outline = false,
-                IsControl = isControl
+                IsControl = isControl,
+                BypassTraditionalConversion = true
             };
         }
 

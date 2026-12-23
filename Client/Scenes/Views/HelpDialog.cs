@@ -685,14 +685,16 @@ namespace Client.Scenes.Views
                 }
             }
 
+            using DrawTextExtensions.WordRegionLayout wordLayout = DrawTextExtensions.CreateWordRegionLayout(
+                PageText.Text, PageText.Font, PageText.DrawFormat, PageText.Size.Width);
+
             int plainStart = 0;
             foreach (CharacterRange range in buttonRanges.Select(x => x.Range)
                 .Append(new CharacterRange(PageText.Text.Length, 0)))
             {
                 if (range.First > plainStart)
                 {
-                    foreach (ButtonInfo info in DrawTextExtensions.GetWordRegionsNew(PageText.Text, PageText.Font,
-                        PageText.DrawFormat, PageText.Size.Width, plainStart, range.First - plainStart))
+                    foreach (ButtonInfo info in wordLayout.GetRegions(plainStart, range.First - plainStart))
                     {
                         Labels.Add(CreateTextRun(info, Color.White));
                     }
@@ -705,7 +707,7 @@ namespace Client.Scenes.Views
             {
                 var buttonIndex = buttonRanges[i];
 
-                List<ButtonInfo> buttons = DrawTextExtensions.GetWordRegionsNew(PageText.Text, PageText.Font, PageText.DrawFormat, PageText.Size.Width, buttonIndex.Range.First, buttonIndex.Range.Length);
+                List<ButtonInfo> buttons = wordLayout.GetRegions(buttonIndex.Range.First, buttonIndex.Range.Length);
 
                 int index = i;
                 foreach (ButtonInfo info in buttons)

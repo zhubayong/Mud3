@@ -39,7 +39,7 @@ namespace Client
         {
             get
             {
-#if ANDROID
+#if ANDROID || IOS
                 // 字形光栅化倍率必须等于「后备缓冲像素 : 画布逻辑像素」的真实比值。
                 // 这里原来是硬编码 2 倍，而绘制阶段（RenderingPipelineManager.AlignTextDestination）
                 // 是按「后备缓冲 / 场景」的真实比值（2400/1812≈1.32）把字形纹理缩回逻辑坐标的，

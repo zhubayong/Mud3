@@ -1,0 +1,61 @@
+# Open Chinese Convert (OpenCC) dictionary data, Apache-2.0.
+# Source: https://github.com/BYVoid/OpenCC (data/dictionary).
+# Format: source<TAB>target1[ target2 ...] - values separated by spaces.
+# Mir3 / Traditional Chinese UI glossary (highest priority).
+# Identity entries intentionally pin ambiguous words to themselves.
+#
+乾坤	乾坤
+乾	乾
+头发	頭髮
+发现	發現
+出发	出發
+皇后	皇后
+后面	後面
+后果	後果
+面具	面具
+界面	介面
+恢复	恢復
+千里	千里
+里面	裡面
+哪里	哪裡
+击杀	擊殺
+经验	經驗
+装备	裝備
+任务	任務
+任务进度	任務進度
+任务日志	任務日誌
+道馆	道館
+比奇	比奇
+诺玛	諾瑪
+沙巴克	沙巴克
+屠龙	屠龍
+金创药	金創藥
+菜单	選單
+默认	預設
+登录	登入
+注销	登出
+鼠标	滑鼠
+服务器	伺服器
+分辨率	解析度
+设置	設定
+保存	儲存
+加载	載入
+支持	支援
+信息	資訊
+软件	軟體
+网络	網路
+程序	程式
+文件	檔案
+窗口	視窗
+屏幕	螢幕
+视频	影片
+打印	列印
+账号	帳號
+邮箱	電子郵件
+激活码	啟動碼
+激活	啟用
+质量	品質
+卸载	解除安裝
+安装	安裝
+下载	下載
+上传	上傳
