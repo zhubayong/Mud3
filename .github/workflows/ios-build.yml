@@ -44,27 +44,40 @@ jobs:
       - name: Select matching Xcode for .NET iOS SDK
         run: |
           set -euo pipefail
-          PACK_VER="$(ls -d "${DOTNET_ROOT:-$HOME/.dotnet}"/packs/Microsoft.iOS.Sdk.net10.0_* 2>/dev/null | sed 's/.*_//' | sort -V | tail -n 1 || true)"
-          echo "Latest net10.0 iOS SDK pack version: ${PACK_VER:-none}"
+          # Prefer exact Xcode match for installed net10.0 iOS SDK packs (highest first).
+          PACK_VERS="$(ls -d "${DOTNET_ROOT:-$HOME/.dotnet}"/packs/Microsoft.iOS.Sdk.net10.0_* 2>/dev/null | sed 's/.*_//' | sort -Vr || true)"
+          echo "Installed net10.0 iOS SDK pack versions:"
+          echo "${PACK_VERS:-none}"
           SELECTED=""
-          for CAND in \
-            "/Applications/Xcode_${PACK_VER}.app" \
-            "/Applications/Xcode_${PACK_VER}.0.app" \
-            "/Applications/Xcode_26.3.app" \
-            "/Applications/Xcode_26.2.app" \
-            "/Applications/Xcode_26.1.app" \
-            "/Applications/Xcode_26.0.app" \
-            "/Applications/Xcode_16.4.app"; do
-            if [ -d "${CAND}" ]; then
-              SELECTED="${CAND}"
-              break
-            fi
+          SELECTED_TPV=""
+          for VER in ${PACK_VERS}; do
+            for CAND in "/Applications/Xcode_${VER}.app" "/Applications/Xcode_${VER}.0.app"; do
+              if [ -d "${CAND}" ]; then
+                SELECTED="${CAND}"
+                SELECTED_TPV="${VER}"
+                break 2
+              fi
+            done
           done
+          if [ -z "${SELECTED}" ]; then
+            for CAND in "/Applications/Xcode_26.0.app" "/Applications/Xcode_26.3.app" "/Applications/Xcode_16.4.app"; do
+              if [ -d "${CAND}" ]; then
+                SELECTED="${CAND}"
+                break
+              fi
+            done
+          fi
           if [ -n "${SELECTED}" ]; then
             echo "Selecting Xcode: ${SELECTED}"
             sudo xcode-select -s "${SELECTED}/Contents/Developer"
           fi
           xcodebuild -version
+          if [ -n "${SELECTED_TPV}" ]; then
+            echo "Using matching iOS TargetPlatformVersion=${SELECTED_TPV}"
+            echo "IOS_EXTRA_BUILD_ARGS=-p:TargetPlatformVersion=${SELECTED_TPV} -p:ValidateXcodeVersion=false" >> "${GITHUB_ENV}"
+          else
+            echo "IOS_EXTRA_BUILD_ARGS=-p:ValidateXcodeVersion=false" >> "${GITHUB_ENV}"
+          fi
 
       - name: Fetch MoltenVK v1.4.2
         run: |

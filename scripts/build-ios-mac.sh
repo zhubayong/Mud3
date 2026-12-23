@@ -55,10 +55,17 @@ if [[ "${ENABLE_CODE_SIGNING}" == "false" ]]; then
   SIGN_ARGS=(-p:EnableCodeSigning=false -p:ArchiveOnBuild=false)
 fi
 
+EXTRA_ARGS=()
+if [[ -n "${IOS_EXTRA_BUILD_ARGS:-}" ]]; then
+  # shellcheck disable=SC2206
+  EXTRA_ARGS=(${IOS_EXTRA_BUILD_ARGS})
+fi
+
 dotnet build "${REPO_ROOT}/ZirconIosApp/ZirconIosApp.csproj" \
   -c "${CONFIGURATION}" \
   -r "${IOS_RID}" \
   "${SIGN_ARGS[@]}" \
+  "${EXTRA_ARGS[@]}" \
   --nologo
 
 echo "build-ios-mac: running pure-managed CPU tests"
