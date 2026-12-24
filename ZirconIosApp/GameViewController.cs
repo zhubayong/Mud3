@@ -86,7 +86,7 @@ namespace ZirconIosApp
                 Selectable = true,
                 BackgroundColor = UIColor.FromRGBA(20, 20, 24, 230),
                 TextColor = UIColor.FromRGB(255, 220, 200),
-                Font = UIFont.MonospacedSystemFontOfSize(12F, UIFontWeight.Regular),
+                Font = UIFont.FromName("Menlo", 12F) ?? UIFont.SystemFontOfSize(12F),
                 Text = string.Empty,
                 Hidden = true,
             };
