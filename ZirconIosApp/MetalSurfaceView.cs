@@ -1,8 +1,10 @@
 using System;
+using System.Drawing;
 using CoreAnimation;
 using CoreGraphics;
 using Foundation;
 using ObjCRuntime;
+using Shared.Rendering.SilkVulkan;
 using System.Runtime.InteropServices;
 using UIKit;
 
@@ -46,7 +48,82 @@ namespace ZirconIosApp
             }
         }
 
+        private UITouch _activeTouch;
+        private int _touchTraceCount;
+
         public event Action<CGSize> DrawableSizeChanged;
+
+        public override void TouchesBegan(NSSet touches, UIEvent evt)
+        {
+            base.TouchesBegan(touches, evt);
+            if (_activeTouch == null)
+                _activeTouch = touches?.AnyObject as UITouch;
+            if (_activeTouch != null && touches != null && touches.Contains(_activeTouch))
+                ForwardTouch(0, _activeTouch);
+        }
+
+        public override void TouchesMoved(NSSet touches, UIEvent evt)
+        {
+            base.TouchesMoved(touches, evt);
+            if (_activeTouch != null && touches != null && touches.Contains(_activeTouch))
+                ForwardTouch(2, _activeTouch);
+        }
+
+        public override void TouchesEnded(NSSet touches, UIEvent evt)
+        {
+            base.TouchesEnded(touches, evt);
+            if (_activeTouch != null && touches != null && touches.Contains(_activeTouch))
+            {
+                ForwardTouch(1, _activeTouch);
+                _activeTouch = null;
+            }
+        }
+
+        public override void TouchesCancelled(NSSet touches, UIEvent evt)
+        {
+            base.TouchesCancelled(touches, evt);
+            if (_activeTouch != null && touches != null && touches.Contains(_activeTouch))
+            {
+                ForwardTouch(3, _activeTouch);
+                _activeTouch = null;
+            }
+        }
+
+        private void ForwardTouch(int action, UITouch touch)
+        {
+            try
+            {
+                double scale = (double)(Window?.Screen?.NativeScale ?? UIScreen.MainScreen.NativeScale);
+                if (scale <= 0D)
+                    scale = 1D;
+
+                CGPoint loc = touch.LocationInView(this);
+                float pxX = (float)((double)loc.X * scale);
+                float pxY = (float)((double)loc.Y * scale);
+
+                int contentW = VulkanHost.ContentWidth > 0 ? VulkanHost.ContentWidth : IosLayoutMath.PointsToPixels((double)Bounds.Width, scale);
+                int contentH = VulkanHost.ContentHeight > 0 ? VulkanHost.ContentHeight : IosLayoutMath.PointsToPixels((double)Bounds.Height, scale);
+                Rectangle contentRect = new Rectangle(VulkanHost.ContentX, VulkanHost.ContentY, contentW, contentH);
+                Size logicalSize = Client.Controls.DXControl.ActiveScene?.Size ?? Client.Envir.Config.GameSize;
+
+                Point? mapped = IosLayoutMath.MapTouchToLogical(pxX, pxY, contentRect, logicalSize);
+                if (!mapped.HasValue)
+                    return;
+
+                Point pt = mapped.Value;
+                if (_touchTraceCount < 12)
+                {
+                    _touchTraceCount++;
+                    IosLog.Write($"touch[{action}] px=({pxX:F0},{pxY:F0}) content=({contentRect.X},{contentRect.Y},{contentRect.Width}x{contentRect.Height}) logical=({pt.X},{pt.Y}) scene={logicalSize.Width}x{logicalSize.Height}");
+                }
+
+                IosHost.EnqueueTouch(action, pt.X, pt.Y);
+            }
+            catch (Exception e)
+            {
+                IosLog.Write("touch forward failed: " + e.Message);
+            }
+        }
 
         public override void LayoutSubviews()
         {

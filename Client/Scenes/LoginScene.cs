@@ -245,7 +245,7 @@ namespace Client.Scenes
                 Parent = this,
                 Visible = !alreadyConnected,
             };
-            WangluoBox.Location = new Point((Size.Width - WangluoBox.Size.Width) / 2, (Size.Height - WangluoBox.Size.Height) / 2);
+            CenterWangluoBox();
 
             LoginBox.UpdateCurrentRegionLabel();
 
@@ -717,11 +717,24 @@ namespace Client.Scenes
 #endif
         }
 
+        private void CenterWangluoBox()
+        {
+            if (WangluoBox == null || WangluoBox.IsDisposed) return;
+
+            float scale = WangluoBox.PanelScale;
+            int scaledW = (int)Math.Round(WangluoBox.Size.Width * scale);
+            int scaledH = (int)Math.Round(WangluoBox.Size.Height * scale);
+            int x = Math.Max(0, (Size.Width - scaledW) / 2);
+            int y = Math.Max(0, (Size.Height - scaledH) / 2);
+            WangluoBox.Location = new Point(x, y);
+        }
+
         public override void OnSizeChanged(Size oValue, Size nValue)
         {
             base.OnSizeChanged(oValue, nValue);
 
             UpdateLoginBoxLayout();
+            CenterWangluoBox();
             UpdateSystemDatabaseVersionLabel();
         }
 
@@ -735,6 +748,16 @@ namespace Client.Scenes
                 LoginBox.ContainsControl(MouseControl))
             {
                 return LoginBox.ToUnscaledMouseEventArgs(e);
+            }
+
+            if (e != null &&
+                WangluoBox != null &&
+                !WangluoBox.IsDisposed &&
+                WangluoBox.IsVisible &&
+                WangluoBox.PanelScale > 1F &&
+                WangluoBox.ContainsControl(MouseControl))
+            {
+                return WangluoBox.ToUnscaledMouseEventArgs(e);
             }
 
             return e;

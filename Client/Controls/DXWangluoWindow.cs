@@ -5,6 +5,7 @@ using System.Windows.Forms;
 using Client.Envir;
 using Client.Scenes;
 using Client.UserModels;
+using Shared.Rendering;
 
 namespace Client.Controls
 {
@@ -17,6 +18,14 @@ namespace Client.Controls
     public sealed class DXWangluoWindow : DXWindow
     {
         private readonly List<DXButton> _regionButtons = new List<DXButton>();
+#if IOS
+        private float _panelScale = 2F;
+#else
+        private float _panelScale = 1F;
+#endif
+
+        public float PanelScale => _panelScale;
+        public override float LocalUIScale => _panelScale;
 
         public override WindowType Type => WindowType.WangluoBox;
         public override bool CustomSize => false;
@@ -27,6 +36,12 @@ namespace Client.Controls
             TitleLabel.Text = "服务器选择";
             HasFooter = false;
             Movable = false;
+
+#if IOS
+            // Scale the ornate frame, title, close button and region buttons cleanly
+            // at 2x so thumb taps are comfortable on iPhone screens.
+            CacheChildControls = false;
+#endif
 
             Config.EnsureRegionsLoaded();
             BuildRegionButtons();
@@ -143,6 +158,90 @@ namespace Client.Controls
             {
                 Config.SelectedRegionIndex = idx;
                 Visible = false;
+            }
+        }
+
+        public void ApplyPanelScale(float scale)
+        {
+            float normalized = scale < 1F ? 1F : scale;
+            if (normalized > 1F)
+                CacheChildControls = false;
+
+            if (Math.Abs(_panelScale - normalized) <= 0.0001F)
+                return;
+
+            _panelScale = normalized;
+            InvalidateChildTextTextures(this);
+        }
+
+        public bool ContainsControl(DXControl control)
+        {
+            DXControl current = control;
+            while (current != null)
+            {
+                if (current == this) return true;
+                current = current.Parent;
+            }
+            return false;
+        }
+
+        public Point ToUnscaledPoint(Point scenePoint)
+        {
+            return LoginPanelLayoutHelper.ToUnscaledPoint(scenePoint, DisplayArea.Location, _panelScale);
+        }
+
+        public MouseEventArgs ToUnscaledMouseEventArgs(MouseEventArgs e)
+        {
+            if (e == null || _panelScale <= 1F)
+                return e;
+
+            Point local = ToUnscaledPoint(e.Location);
+            return new MouseEventArgs(e.Button, e.Clicks, local.X, local.Y, e.Delta);
+        }
+
+        public override Point MapPointToControlSpace(Point point) => ToUnscaledPoint(point);
+
+        public override bool IsMouseOver(Point p)
+        {
+            return base.IsMouseOver(ToUnscaledPoint(p));
+        }
+
+        public override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(ToUnscaledMouseEventArgs(e));
+        }
+
+        public override void Draw()
+        {
+            if (_panelScale <= 1F)
+            {
+                base.Draw();
+                return;
+            }
+
+            if (!IsVisible || DisplayArea.Width <= 0 || DisplayArea.Height <= 0)
+                return;
+
+            RenderingPipelineManager.PushUIScale(_panelScale, new PointF(DisplayArea.X, DisplayArea.Y));
+            try
+            {
+                base.Draw();
+            }
+            finally
+            {
+                RenderingPipelineManager.PopUIScale();
+            }
+        }
+
+        private static void InvalidateChildTextTextures(DXControl root)
+        {
+            if (root == null) return;
+            for (int i = 0; i < root.Controls.Count; i++)
+            {
+                DXControl child = root.Controls[i];
+                if (child == null || child.IsDisposed) continue;
+                child.DisposeTexture();
+                InvalidateChildTextTextures(child);
             }
         }
 
