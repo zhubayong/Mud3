@@ -36,6 +36,7 @@ namespace ZirconIosApp
         private static int _started;
         private static int _exitDispatched;
         private static string _exitReason;
+        private static string _lastStage = "init";
         private static volatile bool _paused;
         private static int _frameErrors;
         private static Thread _gameThread;
@@ -233,6 +234,7 @@ namespace ZirconIosApp
                 IosLog.Verbose = File.Exists(Path.Combine(_filesDir, "move_diag.txt"));
                 IosLog.Write("game thread start, files=" + _filesDir);
 
+                _lastStage = "PrepareFiles";
                 ReportStatus("准备游戏资源...");
                 PrepareFiles();
                 IosDataBootstrap.StatusChanged = ReportStatus;
@@ -272,6 +274,7 @@ namespace ZirconIosApp
                     catch { }
                 };
 
+                _lastStage = "DataBootstrap";
                 if (!IosDataBootstrap.Run())
                 {
                     string fallback = Path.Combine(_filesDir, "Data", "GameInter2.Zl");
@@ -284,6 +287,7 @@ namespace ZirconIosApp
                     IosLog.Write("data bootstrap unavailable; continuing with bundled assets");
                 }
 
+                _lastStage = "LoadConfigs";
                 ReportStatus("加载配置...");
                 LoadConfigs();
 
@@ -308,11 +312,13 @@ namespace ZirconIosApp
                 MirLibrary.GetUseZlAtlasPages = () => Config.UseZlAtlasPages;
                 MirLibrary.DrawCounted = () => CEnvir.DPSCounter++;
 
+                _lastStage = "LoadLibraries";
                 ReportStatus("加载资源库...");
                 LoadLibraries();
 
                 try
                 {
+                    _lastStage = "TextSelfTest";
                     IosLog.Write("text selftest: " + System.Drawing.IosTextRaster.SelfTest());
                 }
                 catch (Exception e)
@@ -320,11 +326,14 @@ namespace ZirconIosApp
                     IosLog.Write("text selftest failed: " + e.Message);
                 }
 
+                _lastStage = "CEnvir.Init";
                 ReportStatus("初始化客户端...");
                 CEnvir.DebugLog = Log;
                 CEnvir.Init(new string[0]);
+                _lastStage = "TargetForm";
                 CEnvir.Target = new TargetForm();
 
+                _lastStage = "SilkVulkan.Init";
                 ReportStatus("初始化渲染管线...");
                 RenderingPipelineManager.InitializeWithFallback(
                     RenderingPipelineManager.NormalizePipelineId(Config.RenderingPipeline),
@@ -332,6 +341,7 @@ namespace ZirconIosApp
 
                 try
                 {
+                    _lastStage = "DXSound";
                     DXSoundManager.Create();
                 }
                 catch (Exception e)
@@ -339,6 +349,7 @@ namespace ZirconIosApp
                     IosLog.Write("sound unavailable: " + e.Message);
                 }
 
+                _lastStage = "LoginScene";
                 DXControl.ActiveScene = new LoginScene(Config.ExtendedLogin ? Config.GameSize : Config.IntroSceneSize);
 
                 try
@@ -366,6 +377,7 @@ namespace ZirconIosApp
                     IosLog.Exception("game started callback failed", e);
                 }
 
+                _lastStage = "MessageLoop";
                 RenderingPipelineManager.RunMessageLoop(CEnvir.Target, FrameAction);
 
                 PersistSession("game loop exited");
@@ -580,7 +592,7 @@ namespace ZirconIosApp
 
         private static void ReportFatal(Exception exception, string stage)
         {
-            IosLog.Write("FATAL " + stage + ": " + exception);
+            IosLog.Write("FATAL " + stage + " (at " + _lastStage + "): " + exception);
             try
             {
                 Client.Envir.CEnvir.SaveException(exception);
@@ -590,8 +602,42 @@ namespace ZirconIosApp
                 // Diagnostics only.
             }
 
+            string detail = FormatFatalDetail(exception, stage);
             ReportStatus("发生致命错误，已停止运行");
-            RequestExit("fatal: " + stage);
+            RequestExit(detail);
+        }
+
+        private static string FormatFatalDetail(Exception exception, string stage)
+        {
+            System.Text.StringBuilder sb = new System.Text.StringBuilder();
+            sb.Append("fatal: ").Append(stage ?? "unknown")
+              .Append(" (at ").Append(_lastStage ?? "unknown").AppendLine(")");
+
+            if (exception != null)
+            {
+                sb.Append("type: ").AppendLine(exception.GetType().FullName);
+                sb.Append("msg: ").AppendLine(exception.Message ?? string.Empty);
+
+                if (exception.InnerException != null)
+                {
+                    sb.Append("inner: ")
+                      .Append(exception.InnerException.GetType().Name)
+                      .Append(": ")
+                      .AppendLine(exception.InnerException.Message ?? string.Empty);
+                }
+
+                if (!string.IsNullOrWhiteSpace(exception.StackTrace))
+                {
+                    sb.AppendLine("---");
+                    string[] lines = exception.StackTrace.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+                    int count = Math.Min(lines.Length, 12);
+                    for (int i = 0; i < count; i++)
+                        sb.AppendLine(lines[i].Trim());
+                }
+            }
+
+            sb.Append("---\nlog: ").Append(IosLog.LogPath);
+            return sb.ToString();
         }
 
         private static void ReportStatus(string status)

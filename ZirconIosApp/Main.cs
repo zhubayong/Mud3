@@ -9,30 +9,47 @@ namespace ZirconIosApp
 {
     internal static class Program
     {
-        private const string MoltenVKLibraryName = "MoltenVK";
-
         private static void Main(string[] args)
         {
-            RegisterMoltenVKResolver();
+            RegisterMoltenVKResolvers();
             UIApplication.Main(args, null, typeof(AppDelegate));
         }
 
-        private static void RegisterMoltenVKResolver()
+        private static void RegisterMoltenVKResolvers()
         {
-            try
+            Assembly[] targets =
             {
-                NativeLibrary.SetDllImportResolver(typeof(Program).Assembly, ResolveNativeLibrary);
-            }
-            catch (InvalidOperationException)
+                typeof(Program).Assembly,
+                typeof(Shared.Rendering.SilkVulkan.VulkanHost).Assembly,
+                typeof(Silk.NET.Vulkan.Vk).Assembly,
+                typeof(Silk.NET.Core.Contexts.INativeContext).Assembly,
+                typeof(Silk.NET.Vulkan.Extensions.KHR.KhrSurface).Assembly,
+                typeof(Silk.NET.Vulkan.Extensions.EXT.ExtMetalSurface).Assembly,
+            };
+
+            foreach (Assembly assembly in targets)
             {
-                // The runtime already has a resolver for this assembly.
+                try
+                {
+                    NativeLibrary.SetDllImportResolver(assembly, ResolveNativeLibrary);
+                }
+                catch (InvalidOperationException)
+                {
+                    // The runtime already has a resolver for this assembly.
+                }
             }
         }
 
         private static IntPtr ResolveNativeLibrary(string libraryName, Assembly assembly, DllImportSearchPath? searchPath)
         {
-            if (!string.Equals(libraryName, MoltenVKLibraryName, StringComparison.OrdinalIgnoreCase) &&
-                !string.Equals(libraryName, "libMoltenVK.dylib", StringComparison.OrdinalIgnoreCase))
+            if (string.IsNullOrEmpty(libraryName))
+                return IntPtr.Zero;
+
+            bool isVulkanOrMolten =
+                libraryName.IndexOf("MoltenVK", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                libraryName.IndexOf("vulkan", StringComparison.OrdinalIgnoreCase) >= 0;
+
+            if (!isVulkanOrMolten)
                 return IntPtr.Zero;
 
             try

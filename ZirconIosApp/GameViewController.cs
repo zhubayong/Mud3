@@ -20,6 +20,9 @@ namespace ZirconIosApp
         private UILabel _statusLabel;
         private UIProgressView _progressBar;
         private UILabel _progressLabel;
+        private UITextView _errorView;
+        private UIButton _copyErrorButton;
+        private string _lastErrorText = string.Empty;
         private UITextField _keyboardField;
         private NSObject _keyboardObserver;
         private NSObject _textObserver;
@@ -77,9 +80,36 @@ namespace ZirconIosApp
                 Lines = 2,
                 Hidden = true,
             };
+            _errorView = new UITextView
+            {
+                Editable = false,
+                Selectable = true,
+                BackgroundColor = UIColor.FromRGBA(20, 20, 24, 230),
+                TextColor = UIColor.FromRGB(255, 220, 200),
+                Font = UIFont.MonospacedSystemFontOfSize(12F, UIFontWeight.Regular),
+                Text = string.Empty,
+                Hidden = true,
+            };
+            _copyErrorButton = UIButton.FromType(UIButtonType.System);
+            _copyErrorButton.SetTitle("复制错误信息", UIControlState.Normal);
+            _copyErrorButton.SetTitleColor(UIColor.White, UIControlState.Normal);
+            _copyErrorButton.BackgroundColor = UIColor.FromRGB(46, 125, 246);
+            _copyErrorButton.Layer.CornerRadius = 8;
+            _copyErrorButton.Hidden = true;
+            _copyErrorButton.TouchUpInside += (s, e) =>
+            {
+                try
+                {
+                    UIPasteboard.General.String = _lastErrorText ?? string.Empty;
+                    _copyErrorButton.SetTitle("已复制", UIControlState.Normal);
+                }
+                catch { }
+            };
             _overlay.AddSubview(_statusLabel);
             _overlay.AddSubview(_progressBar);
             _overlay.AddSubview(_progressLabel);
+            _overlay.AddSubview(_errorView);
+            _overlay.AddSubview(_copyErrorButton);
             View.AddSubview(_overlay);
 
             _keyboardField = new UITextField
@@ -144,6 +174,18 @@ namespace ZirconIosApp
                     _progressBar.Frame = new CGRect(centerX, centerY + 2, barW, 8);
                 if (_progressLabel != null)
                     _progressLabel.Frame = new CGRect(24, centerY + 18, labelW, 44);
+                if (_errorView != null)
+                {
+                    UIEdgeInsets safe = View.SafeAreaInsets;
+                    NFloat left = safe.Left + 16;
+                    NFloat right = safe.Right + 16;
+                    NFloat top = safe.Top + 48;
+                    NFloat boxW = (NFloat)Math.Max(180D, (double)(b.Width - left - right));
+                    NFloat boxH = (NFloat)Math.Max(100D, (double)(b.Height - top - safe.Bottom - 68));
+                    _errorView.Frame = new CGRect(left, top, boxW, boxH);
+                    if (_copyErrorButton != null)
+                        _copyErrorButton.Frame = new CGRect((b.Width - 140) / 2F, top + boxH + 10, 140, 38);
+                }
             }
             if (_keyboardField != null)
                 _keyboardField.Frame = new CGRect(0, 0, 1, 1);
@@ -331,9 +373,34 @@ namespace ZirconIosApp
                     _progressBar.Hidden = true;
                 if (_progressLabel != null)
                     _progressLabel.Hidden = true;
+                if (_errorView != null)
+                    _errorView.Hidden = true;
+                if (_copyErrorButton != null)
+                    _copyErrorButton.Hidden = true;
                 _overlay.Hidden = false;
                 if (_statusLabel != null)
-                    _statusLabel.Text = "游戏已停止\n" + (reason ?? string.Empty);
+                {
+                    string text = reason ?? string.Empty;
+                    _lastErrorText = text;
+                    bool isLong = text.Length > 80 || text.IndexOf('\n') >= 0;
+                    if (isLong && _errorView != null)
+                    {
+                        UIEdgeInsets safe = View.SafeAreaInsets;
+                        _statusLabel.Frame = new CGRect(16, safe.Top + 8, (NFloat)Math.Max(100D, (double)_overlay.Bounds.Width - 32D), 32);
+                        _statusLabel.Text = "游戏已停止";
+                        _errorView.Text = text;
+                        _errorView.Hidden = false;
+                        if (_copyErrorButton != null)
+                        {
+                            _copyErrorButton.SetTitle("复制错误信息", UIControlState.Normal);
+                            _copyErrorButton.Hidden = false;
+                        }
+                    }
+                    else
+                    {
+                        _statusLabel.Text = "游戏已停止\n" + text;
+                    }
+                }
             });
         }
 

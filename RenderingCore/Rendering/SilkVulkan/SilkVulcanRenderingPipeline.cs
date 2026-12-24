@@ -3,6 +3,7 @@ using Silk.NET.Shaderc;
 using Silk.NET.Vulkan;
 using Silk.NET.Vulkan.Extensions.KHR;
 #if IOS
+using Silk.NET.Core.Contexts;
 using Silk.NET.Vulkan.Extensions.EXT;
 #endif
 using System;
@@ -163,7 +164,7 @@ namespace Shared.Rendering.SilkVulkan
             ApplyWindowStyle();
             ApplyWindowBounds(true);
 
-            _vk = Vk.GetApi();
+            _vk = CreateVulkanApi();
             CreateInstance();
             CreateSurface();
             PickPhysicalDevice();
@@ -1262,6 +1263,56 @@ namespace Shared.Rendering.SilkVulkan
             return false;
         }
 
+        private static Vk CreateVulkanApi()
+        {
+#if IOS
+            string bundleMoltenVk = Path.Combine(AppContext.BaseDirectory ?? string.Empty,
+                "Frameworks", "MoltenVK.framework", "MoltenVK");
+            string[] candidates =
+            {
+                bundleMoltenVk,
+                "@rpath/MoltenVK.framework/MoltenVK",
+                "MoltenVK",
+                "libMoltenVK.dylib",
+            };
+
+            List<string> errors = new List<string>();
+            foreach (string candidate in candidates)
+            {
+                try
+                {
+                    if (Path.IsPathRooted(candidate) && !File.Exists(candidate))
+                    {
+                        errors.Add(candidate + " (not found)");
+                        continue;
+                    }
+
+                    DefaultNativeContext context = new DefaultNativeContext(candidate);
+                    VulkanHost.WriteLog("vulkan: loaded via " + candidate);
+                    return new Vk(context);
+                }
+                catch (Exception e)
+                {
+                    errors.Add(candidate + " (" + e.GetType().Name + ": " + e.Message + ")");
+                }
+            }
+
+            try
+            {
+                return Vk.GetApi();
+            }
+            catch (Exception fallbackError)
+            {
+                throw new DllNotFoundException(
+                    "Unable to load MoltenVK on iOS. Tried: " + string.Join("; ", errors) +
+                    "; fallback Vk.GetApi(): " + fallbackError.Message,
+                    fallbackError);
+            }
+#else
+            return Vk.GetApi();
+#endif
+        }
+
         private void CreateInstance()
         {
             byte* appName = ToUtf8("Xtreme");
@@ -1425,7 +1476,7 @@ namespace Shared.Rendering.SilkVulkan
 
         public static IReadOnlyList<GraphicsAdapterInfo> GetAvailableGraphicsAdapters()
         {
-            Vk vk = Vk.GetApi();
+            Vk vk = CreateVulkanApi();
             Instance instance = default;
 
             try
