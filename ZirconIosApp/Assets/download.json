@@ -1,8 +1,8 @@
 {
-  "baseUrl": "https://download.mud3.asia/mir3-roote-cn/mud3ios/patch/data/",
-  "backupBaseUrl": "http://mir3.roote.cn:8009/mud3ios/patch/data/",
+  "baseUrl": "https://download.mud3.asia/mir3-roote-cn/mud3android/patch/data/",
+  "backupBaseUrls": [],
   "updateBaseUrl": "https://download.mud3.asia/mir3-roote-cn/mud3ios/patch/",
-  "backupUpdateBaseUrl": "http://mir3.roote.cn:8009/mud3ios/patch/",
+  "backupUpdateBaseUrls": [],
   "manifest": "manifest.json",
   "parallelism": 3,
   "verifyExisting": false
