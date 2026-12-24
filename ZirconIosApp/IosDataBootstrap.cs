@@ -394,6 +394,11 @@ namespace ZirconIosApp
             long sharedDoneBytes = doneBytes;
             int sharedDoneFiles = doneFiles;
             int failures = 0;
+            long lastReportTick = 0;
+            int totalFiles = manifest.Files.Count;
+
+            // Emit initial progress immediately so resumed downloads show current state right away.
+            ReportProgress(sharedDoneBytes, totalBytes, sharedDoneFiles, totalFiles);
 
             Task[] tasks = pending.Select(async entry =>
             {
@@ -404,13 +409,26 @@ namespace ZirconIosApp
                         baseUrls,
                         entry,
                         manifest,
-                        added => Interlocked.Add(ref sharedDoneBytes, added),
+                        added =>
+                        {
+                            long current = Interlocked.Add(ref sharedDoneBytes, added);
+                            if (current < 0)
+                            {
+                                current = 0;
+                                Interlocked.Exchange(ref sharedDoneBytes, 0);
+                            }
+
+                            long now = Environment.TickCount64;
+                            long prev = Volatile.Read(ref lastReportTick);
+                            if (now - prev >= 200 && Interlocked.CompareExchange(ref lastReportTick, now, prev) == prev)
+                                ReportProgress(current, totalBytes, Volatile.Read(ref sharedDoneFiles), totalFiles);
+                        },
                         cancellationToken).ConfigureAwait(false);
 
                     if (ok)
                     {
                         int files = Interlocked.Increment(ref sharedDoneFiles);
-                        ProgressChanged?.Invoke(Interlocked.Read(ref sharedDoneBytes), totalBytes, files, manifest.Files.Count);
+                        ReportProgress(Interlocked.Read(ref sharedDoneBytes), totalBytes, files, totalFiles);
                     }
                     else
                     {
@@ -424,6 +442,7 @@ namespace ZirconIosApp
             }).ToArray();
 
             await Task.WhenAll(tasks).ConfigureAwait(false);
+            ReportProgress(Interlocked.Read(ref sharedDoneBytes), totalBytes, Volatile.Read(ref sharedDoneFiles), totalFiles);
 
             if (Volatile.Read(ref failures) > 0)
                 throw new IOException("部分资源下载失败，共 " + failures + " 个文件");
@@ -447,9 +466,19 @@ namespace ZirconIosApp
                 for (int attempt = 1; attempt <= 2; attempt++)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
+                    long attemptBytes = 0;
                     try
                     {
-                        await DownloadFromAsync(baseUrl, entry, partPath, onBytes, cancellationToken).ConfigureAwait(false);
+                        await DownloadFromAsync(
+                            baseUrl,
+                            entry,
+                            partPath,
+                            delta =>
+                            {
+                                attemptBytes += delta;
+                                onBytes(delta);
+                            },
+                            cancellationToken).ConfigureAwait(false);
 
                         if (entry.Size > 0 && new FileInfo(partPath).Length != entry.Size)
                             throw new IOException("下载长度与清单不一致");
@@ -464,10 +493,14 @@ namespace ZirconIosApp
                     }
                     catch (Exception e) when (attempt < 2)
                     {
+                        if (attemptBytes > 0)
+                            onBytes(-attemptBytes);
                         IosLog.Write("data bootstrap: retry " + entry.Path + " (" + attempt + "/2): " + e.Message);
                     }
                     catch (Exception e)
                     {
+                        if (attemptBytes > 0)
+                            onBytes(-attemptBytes);
                         IosLog.Write("data bootstrap: failed " + entry.Path + " from " + baseUrl + ": " + e.Message);
                     }
                 }
@@ -724,7 +757,7 @@ namespace ZirconIosApp
             return result;
         }
 
-        private static string FormatSize(long bytes)
+        internal static string FormatSize(long bytes)
         {
             if (bytes < 1024)
                 return bytes + "B";
@@ -733,6 +766,19 @@ namespace ZirconIosApp
             if (bytes < 1024L * 1024L * 1024L)
                 return (bytes / 1048576D).ToString("F1") + "MB";
             return (bytes / 1073741824D).ToString("F2") + "GB";
+        }
+
+        private static void ReportProgress(long done, long total, int doneFiles, int totalFiles)
+        {
+            try
+            {
+                long clamped = total > 0 ? Math.Max(0, Math.Min(done, total)) : Math.Max(0, done);
+                ProgressChanged?.Invoke(clamped, total, doneFiles, totalFiles);
+            }
+            catch
+            {
+                // UI progress callbacks are best effort.
+            }
         }
 
         private static void Report(string status)

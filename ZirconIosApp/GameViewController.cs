@@ -18,6 +18,8 @@ namespace ZirconIosApp
         private IosMobileHud _hud;
         private UIView _overlay;
         private UILabel _statusLabel;
+        private UIProgressView _progressBar;
+        private UILabel _progressLabel;
         private UITextField _keyboardField;
         private NSObject _keyboardObserver;
         private NSObject _textObserver;
@@ -58,9 +60,26 @@ namespace ZirconIosApp
                 Font = UIFont.SystemFontOfSize(18F),
                 TextAlignment = UITextAlignment.Center,
                 Lines = 0,
-                AutoresizingMask = UIViewAutoresizing.FlexibleWidth | UIViewAutoresizing.FlexibleHeight,
+            };
+            _progressBar = new UIProgressView(UIProgressViewStyle.Default)
+            {
+                Progress = 0F,
+                ProgressTintColor = UIColor.FromRGB(64, 169, 255),
+                TrackTintColor = UIColor.FromRGBA(255, 255, 255, 70),
+                Hidden = true,
+            };
+            _progressLabel = new UILabel
+            {
+                Text = string.Empty,
+                TextColor = UIColor.FromRGBA(230, 235, 245, 255),
+                Font = UIFont.MonospacedDigitSystemFontOfSize(14F, UIFontWeight.Regular),
+                TextAlignment = UITextAlignment.Center,
+                Lines = 2,
+                Hidden = true,
             };
             _overlay.AddSubview(_statusLabel);
+            _overlay.AddSubview(_progressBar);
+            _overlay.AddSubview(_progressLabel);
             View.AddSubview(_overlay);
 
             _keyboardField = new UITextField
@@ -94,6 +113,7 @@ namespace ZirconIosApp
                     ApplyKeyboardRequest(show, text));
 
             IosHost.StatusChanged += OnStatusChanged;
+            IosHost.ProgressChanged += OnProgressChanged;
             IosHost.GameStarted += OnGameStarted;
             IosHost.HudVisibilityChanged += OnHudVisibilityChanged;
             IosHost.HudStatusChanged += OnHudStatusChanged;
@@ -112,8 +132,19 @@ namespace ZirconIosApp
                 _hud.Frame = View.Bounds;
             if (_overlay != null)
                 _overlay.Frame = View.Bounds;
-            if (_statusLabel != null)
-                _statusLabel.Frame = _overlay.Bounds;
+            if (_overlay != null && _statusLabel != null)
+            {
+                CGRect b = _overlay.Bounds;
+                NFloat barW = (NFloat)Math.Min(440D, Math.Max(200D, (double)b.Width - 80D));
+                NFloat centerX = (b.Width - barW) / 2F;
+                NFloat centerY = b.Height / 2F;
+                NFloat labelW = (NFloat)Math.Max(100D, (double)b.Width - 48D);
+                _statusLabel.Frame = new CGRect(24, centerY - 64, labelW, 52);
+                if (_progressBar != null)
+                    _progressBar.Frame = new CGRect(centerX, centerY + 2, barW, 8);
+                if (_progressLabel != null)
+                    _progressLabel.Frame = new CGRect(24, centerY + 18, labelW, 44);
+            }
             if (_keyboardField != null)
                 _keyboardField.Frame = new CGRect(0, 0, 1, 1);
 
@@ -241,10 +272,32 @@ namespace ZirconIosApp
             });
         }
 
+        private void OnProgressChanged(long done, long total, int files, int totalFiles, double bytesPerSec)
+        {
+            UIApplication.SharedApplication.BeginInvokeOnMainThread(() =>
+            {
+                if (_progressBar == null || _progressLabel == null)
+                    return;
+
+                float ratio = total > 0 ? (float)Math.Max(0D, Math.Min(1D, done / (double)total)) : 0F;
+                _progressBar.Hidden = false;
+                _progressBar.Progress = ratio;
+
+                string speed = bytesPerSec > 0 ? "   " + IosDataBootstrap.FormatSize((long)bytesPerSec) + "/s" : string.Empty;
+                string detail = $"{files}/{totalFiles} 个文件   {IosDataBootstrap.FormatSize(done)} / {IosDataBootstrap.FormatSize(total)}{speed}   {ratio * 100F:0.0}%";
+                _progressLabel.Hidden = false;
+                _progressLabel.Text = detail;
+            });
+        }
+
         private void OnGameStarted()
         {
             UIApplication.SharedApplication.BeginInvokeOnMainThread(() =>
             {
+                if (_progressBar != null)
+                    _progressBar.Hidden = true;
+                if (_progressLabel != null)
+                    _progressLabel.Hidden = true;
                 if (_overlay != null)
                     _overlay.Hidden = true;
             });
@@ -274,6 +327,10 @@ namespace ZirconIosApp
                 if (_overlay == null)
                     return;
 
+                if (_progressBar != null)
+                    _progressBar.Hidden = true;
+                if (_progressLabel != null)
+                    _progressLabel.Hidden = true;
                 _overlay.Hidden = false;
                 if (_statusLabel != null)
                     _statusLabel.Text = "游戏已停止\n" + (reason ?? string.Empty);

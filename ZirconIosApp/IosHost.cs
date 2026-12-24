@@ -84,6 +84,7 @@ namespace ZirconIosApp
         internal static Action<bool, string> KeyboardRequested;
 
         internal static event Action<string> StatusChanged;
+        internal static event Action<long, long, int, int, double> ProgressChanged;
         internal static event Action GameStarted;
         internal static event Action<bool> HudVisibilityChanged;
         internal static event Action<string, int, int, int, int, int> HudStatusChanged;
@@ -235,6 +236,41 @@ namespace ZirconIosApp
                 ReportStatus("准备游戏资源...");
                 PrepareFiles();
                 IosDataBootstrap.StatusChanged = ReportStatus;
+
+                // Prevent screen auto-lock while downloading ~10.5 GB of game assets.
+                try
+                {
+                    global::UIKit.UIApplication.SharedApplication.BeginInvokeOnMainThread(() =>
+                        global::UIKit.UIApplication.SharedApplication.IdleTimerDisabled = true);
+                }
+                catch { }
+
+                long speedSampleTick = Environment.TickCount64;
+                long speedSampleBytes = -1;
+                double smoothedBps = 0;
+                IosDataBootstrap.ProgressChanged = (done, total, files, totalFiles) =>
+                {
+                    long now = Environment.TickCount64;
+                    if (speedSampleBytes < 0)
+                    {
+                        speedSampleBytes = done;
+                        speedSampleTick = now;
+                    }
+                    else
+                    {
+                        long elapsedMs = now - speedSampleTick;
+                        if (elapsedMs >= 500)
+                        {
+                            double instBps = Math.Max(0, (done - speedSampleBytes) * 1000D / elapsedMs);
+                            smoothedBps = smoothedBps <= 0 ? instBps : (smoothedBps * 0.6 + instBps * 0.4);
+                            speedSampleBytes = done;
+                            speedSampleTick = now;
+                        }
+                    }
+
+                    try { ProgressChanged?.Invoke(done, total, files, totalFiles, smoothedBps); }
+                    catch { }
+                };
 
                 if (!IosDataBootstrap.Run())
                 {
