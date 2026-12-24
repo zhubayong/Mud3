@@ -1322,7 +1322,25 @@ namespace Shared.Rendering.SilkVulkan
             byte* platformSurfaceExtension = ToUtf8(KhrAndroidSurface.ExtensionName);
 #elif IOS
             byte* platformSurfaceExtension = ToUtf8(ExtMetalSurface.ExtensionName);
-            byte* portabilityExtension = ToUtf8(KhrPortabilityEnumeration.ExtensionName);
+            HashSet<string> availableExtensions = EnumerateInstanceExtensions();
+            bool hasPortabilityEnum = availableExtensions.Contains(KhrPortabilityEnumeration.ExtensionName);
+            byte* portabilityExtension = hasPortabilityEnum ? ToUtf8(KhrPortabilityEnumeration.ExtensionName) : null;
+            List<string> enabledNames = new List<string> { KhrSurface.ExtensionName, ExtMetalSurface.ExtensionName };
+            if (hasPortabilityEnum)
+                enabledNames.Add(KhrPortabilityEnumeration.ExtensionName);
+            VulkanHost.WriteLog("vulkan: available instance extensions=[" + string.Join(", ", availableExtensions) + "]");
+            VulkanHost.WriteLog("vulkan: enabled instance extensions=[" + string.Join(", ", enabledNames) + "]");
+            if (!availableExtensions.Contains(KhrSurface.ExtensionName) || !availableExtensions.Contains(ExtMetalSurface.ExtensionName))
+            {
+                FreeUtf8(appName);
+                FreeUtf8(engineName);
+                FreeUtf8(surfaceExtension);
+                FreeUtf8(platformSurfaceExtension);
+                if (portabilityExtension != null)
+                    FreeUtf8(portabilityExtension);
+                throw new InvalidOperationException(
+                    $"MoltenVK missing required surface extensions. Available: [{string.Join(", ", availableExtensions)}]");
+            }
 #else
             byte* platformSurfaceExtension = ToUtf8(KhrWin32Surface.ExtensionName);
 #endif
@@ -1330,7 +1348,9 @@ namespace Shared.Rendering.SilkVulkan
             try
             {
 #if IOS
-                byte*[] extensions = { surfaceExtension, platformSurfaceExtension, portabilityExtension };
+                byte*[] extensions = hasPortabilityEnum
+                    ? new[] { surfaceExtension, platformSurfaceExtension, portabilityExtension }
+                    : new[] { surfaceExtension, platformSurfaceExtension };
 #else
                 byte*[] extensions = { surfaceExtension, platformSurfaceExtension };
 #endif
@@ -1353,11 +1373,18 @@ namespace Shared.Rendering.SilkVulkan
                         EnabledExtensionCount = (uint)extensions.Length,
                         PpEnabledExtensionNames = extensionPtr,
 #if IOS
-                        Flags = InstanceCreateFlags.EnumeratePortabilityBitKhr
+                        Flags = hasPortabilityEnum ? InstanceCreateFlags.EnumeratePortabilityBitKhr : InstanceCreateFlags.None
 #endif
                     };
 
-                    Check(_vk.CreateInstance(in createInfo, null, out _instance), "create Vulkan instance");
+                    Result result = _vk.CreateInstance(in createInfo, null, out _instance);
+#if IOS
+                    if (result != Result.Success)
+                        throw new InvalidOperationException(
+                            $"Failed to create Vulkan instance: {result}. Enabled=[{string.Join(", ", enabledNames)}], Available=[{string.Join(", ", availableExtensions)}]");
+#else
+                    Check(result, "create Vulkan instance");
+#endif
                 }
             }
             finally
@@ -1367,7 +1394,8 @@ namespace Shared.Rendering.SilkVulkan
                 FreeUtf8(surfaceExtension);
                 FreeUtf8(platformSurfaceExtension);
 #if IOS
-                FreeUtf8(portabilityExtension);
+                if (portabilityExtension != null)
+                    FreeUtf8(portabilityExtension);
 #endif
             }
 
@@ -1385,6 +1413,38 @@ namespace Shared.Rendering.SilkVulkan
                 throw new InvalidOperationException("VK_KHR_win32_surface is unavailable.");
 #endif
         }
+
+#if IOS
+        private HashSet<string> EnumerateInstanceExtensions()
+        {
+            HashSet<string> names = new HashSet<string>(StringComparer.Ordinal);
+            try
+            {
+                uint count = 0;
+                if (_vk.EnumerateInstanceExtensionProperties((byte*)null, ref count, null) != Result.Success || count == 0)
+                    return names;
+
+                ExtensionProperties[] props = new ExtensionProperties[count];
+                fixed (ExtensionProperties* ptr = props)
+                {
+                    if (_vk.EnumerateInstanceExtensionProperties((byte*)null, ref count, ptr) != Result.Success)
+                        return names;
+
+                    for (int i = 0; i < count; i++)
+                    {
+                        string name = Marshal.PtrToStringUTF8((IntPtr)ptr[i].ExtensionName);
+                        if (!string.IsNullOrEmpty(name))
+                            names.Add(name);
+                    }
+                }
+            }
+            catch (Exception e)
+            {
+                VulkanHost.WriteLog("vulkan: EnumerateInstanceExtensionProperties failed: " + e.Message);
+            }
+            return names;
+        }
+#endif
 
         private void CreateSurface()
         {
