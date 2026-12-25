@@ -1,4 +1,4 @@
-﻿# Mud3--小学生手搓
+﻿# Mud3--小学生手搓 (IOS见分支,ipa需要自签名)
 # Mud3-Android
 
 Android 客户端（`com.strata.mud3`）的独立源码仓库。本仓库由 `D:\Mud3_Source\ZDApp` 与 Strata-Qwen 的 Zircon 源码按 Android 编译闭包建立。
