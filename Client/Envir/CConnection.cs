@@ -79,6 +79,9 @@ namespace Client.Envir
 
             if (scene != null)
             {
+#if IOS
+                MobileHostBridge.Log($"disconnect reason={p.Reason}");
+#endif
                 if (p.Reason == DisconnectReason.WrongVersion)
                 {
                     CEnvir.WrongVersion = true;
@@ -146,6 +149,9 @@ namespace Client.Envir
                 using (FileStream stream = File.OpenRead(versionFile))
                     clientHash = sha256.ComputeHash(stream);
             }
+#if IOS
+            MobileHostBridge.Log($"version {Path.GetFileName(versionFile)} sha={BitConverter.ToString(clientHash, 0, 6).Replace("-", "")}");
+#endif
 
             Enqueue(new G.Version { ClientHash = clientHash });
         }
@@ -164,6 +170,9 @@ namespace Client.Envir
         }
         public void Process(G.GoodVersion p)
         {
+#if IOS
+            MobileHostBridge.Log($"good version db={p.SystemDatabaseVersion}");
+#endif
             Encryption.SetKey(p.DatabaseKey);
             CEnvir.ServerSystemDatabaseVersion = p.SystemDatabaseVersion;
 

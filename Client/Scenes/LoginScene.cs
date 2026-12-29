@@ -547,6 +547,14 @@ namespace Client.Scenes
                 WangluoBox.BringToFront();
                 WangluoBox.RefreshSelectionState();
             }
+
+            // Keep any disconnect/error message box visible above the restored 2x server selector.
+            for (int i = 0; i < MessageBoxList.Count; i++)
+            {
+                DXControl box = MessageBoxList[i];
+                if (box != null && !box.IsDisposed && box.IsVisible)
+                    box.BringToFront();
+            }
         }
 
         private void HideLoginWindows()
