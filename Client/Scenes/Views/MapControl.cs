@@ -645,9 +645,17 @@ namespace Client.Scenes.Views
         {
             try
             {
-                var path = Path.Combine(Config.MapPath, MapInfo.FileName + ".map");
+                if (MapInfo == null) return;
 
-                if (!File.Exists(path)) return;
+                var path = Paths.ToLocal(Path.Combine(Config.MapPath, MapInfo.FileName + ".map"));
+
+                if (!File.Exists(path))
+                {
+#if IOS
+                    MobileHostBridge.Log("SAVE_ERR: Map missing " + path);
+#endif
+                    return;
+                }
 
                 using (MemoryStream mStream = new MemoryStream(File.ReadAllBytes(path)))
                 using (BinaryReader reader = new BinaryReader(mStream))
@@ -655,6 +663,14 @@ namespace Client.Scenes.Views
                     mStream.Seek(22, SeekOrigin.Begin);
                     Width = reader.ReadInt16();
                     Height = reader.ReadInt16();
+
+                    if (Width <= 0 || Height <= 0)
+                    {
+#if IOS
+                        MobileHostBridge.Log($"SAVE_ERR: Map invalid size {MapInfo.FileName} {Width}x{Height}");
+#endif
+                        return;
+                    }
 
                     mStream.Seek(28, SeekOrigin.Begin);
 
@@ -695,14 +711,22 @@ namespace Client.Scenes.Views
                             Cells[x, y].Flag = ((flag & 0x01) != 1) || ((flag & 0x02) != 2);
                         }
                 }
+#if IOS
+                MobileHostBridge.Log($"map loaded: {MapInfo.FileName} {Width}x{Height}");
+#endif
             }
             catch (Exception ex)
             {
                 CEnvir.SaveException(ex);
             }
 
+            if (Cells == null) return;
+
+            int cellW = Cells.GetLength(0);
+            int cellH = Cells.GetLength(1);
             foreach (MapObject ob in Objects)
-                if (ob.CurrentLocation.X < Width && ob.CurrentLocation.Y < Height)
+                if (ob.CurrentLocation.X >= 0 && ob.CurrentLocation.Y >= 0 &&
+                    ob.CurrentLocation.X < cellW && ob.CurrentLocation.Y < cellH)
                     Cells[ob.CurrentLocation.X, ob.CurrentLocation.Y].AddObject(ob);
         }
 
@@ -1672,13 +1696,20 @@ namespace Client.Scenes.Views
             {
                 base.OnClearTexture();
 
-                int minX = Math.Max(0, User.CurrentLocation.X - OffSetX - 4), maxX = Math.Min(GameScene.Game.MapControl.Width - 1, User.CurrentLocation.X + OffSetX + 4);
-                int minY = Math.Max(0, User.CurrentLocation.Y - OffSetY - 4), maxY = Math.Min(GameScene.Game.MapControl.Height - 1, User.CurrentLocation.Y + OffSetY + 4);
+                Cell[,] cells = GameScene.Game.MapControl.Cells;
+                if (cells == null || User == null) return;
+
+                int cellW = Math.Min(GameScene.Game.MapControl.Width, cells.GetLength(0));
+                int cellH = Math.Min(GameScene.Game.MapControl.Height, cells.GetLength(1));
+                if (cellW <= 0 || cellH <= 0) return;
+
+                int minX = Math.Max(0, User.CurrentLocation.X - OffSetX - 4), maxX = Math.Min(cellW - 1, User.CurrentLocation.X + OffSetX + 4);
+                int minY = Math.Max(0, User.CurrentLocation.Y - OffSetY - 4), maxY = Math.Min(cellH - 1, User.CurrentLocation.Y + OffSetY + 4);
 
                 for (int y = minY; y <= maxY; y++)
                 {
                     if (y < 0) continue;
-                    if (y >= GameScene.Game.MapControl.Height) break;
+                    if (y >= cellH) break;
 
                     int drawY = (y - User.CurrentLocation.Y + OffSetY) * CellHeight + PixelOffsetY - User.MovingOffSet.Y - User.ShakeScreenOffset.Y;
 

@@ -21,6 +21,7 @@ namespace ZirconIosApp
         private UIProgressView _progressBar;
         private UILabel _progressLabel;
         private UILabel _diagLabel;
+        private UILabel _runtimeErrorBanner;
         private UITextView _errorView;
         private UIButton _copyErrorButton;
         private string _lastErrorText = string.Empty;
@@ -53,7 +54,7 @@ namespace ZirconIosApp
 
             _diagLabel = new UILabel
             {
-                Text = "[v-db1] starting...",
+                Text = "[v-gp1] starting...",
                 TextColor = UIColor.FromRGB(180, 255, 180),
                 BackgroundColor = UIColor.FromRGBA(0, 0, 0, 175),
                 Font = UIFont.FromName("Menlo", 10F) ?? UIFont.SystemFontOfSize(10F),
@@ -65,6 +66,21 @@ namespace ZirconIosApp
             _diagLabel.Layer.CornerRadius = 6;
             _diagLabel.Layer.MasksToBounds = true;
             View.AddSubview(_diagLabel);
+
+            _runtimeErrorBanner = new UILabel
+            {
+                Text = string.Empty,
+                TextColor = UIColor.FromRGB(255, 220, 220),
+                BackgroundColor = UIColor.FromRGBA(110, 16, 16, 210),
+                Font = UIFont.FromName("Menlo", 10F) ?? UIFont.SystemFontOfSize(10F),
+                Lines = 2,
+                LineBreakMode = UILineBreakMode.TailTruncation,
+                UserInteractionEnabled = false,
+                Hidden = true,
+            };
+            _runtimeErrorBanner.Layer.CornerRadius = 6;
+            _runtimeErrorBanner.Layer.MasksToBounds = true;
+            View.AddSubview(_runtimeErrorBanner);
 
             _overlay = new UIView(View.Bounds)
             {
@@ -164,6 +180,7 @@ namespace ZirconIosApp
             IosHost.HudVisibilityChanged += OnHudVisibilityChanged;
             IosHost.HudStatusChanged += OnHudStatusChanged;
             IosHost.DiagUpdated += OnDiagUpdated;
+            IosHost.RuntimeErrorUpdated += OnRuntimeErrorUpdated;
             IosHost.ExitRequestedUi += OnExitRequested;
 
             IosLog.Write("GameViewController loaded");
@@ -182,6 +199,12 @@ namespace ZirconIosApp
                 UIEdgeInsets safe = View.SafeAreaInsets;
                 NFloat diagW = (NFloat)Math.Max(220D, Math.Min(680D, (double)View.Bounds.Width - (double)safe.Left - (double)safe.Right - 16D));
                 _diagLabel.Frame = new CGRect(safe.Left + 8, safe.Top + 6, diagW, 66);
+            }
+            if (_runtimeErrorBanner != null)
+            {
+                UIEdgeInsets safe = View.SafeAreaInsets;
+                NFloat errW = (NFloat)Math.Max(220D, Math.Min(680D, (double)View.Bounds.Width - (double)safe.Left - (double)safe.Right - 16D));
+                _runtimeErrorBanner.Frame = new CGRect(safe.Left + 8, safe.Top + 6, errW, 34);
             }
             if (_overlay != null)
                 _overlay.Frame = View.Bounds;
@@ -380,6 +403,18 @@ namespace ZirconIosApp
                 if (_diagLabel == null)
                     return;
                 _diagLabel.Text = text ?? string.Empty;
+            });
+        }
+
+        private void OnRuntimeErrorUpdated(string text)
+        {
+            UIApplication.SharedApplication.BeginInvokeOnMainThread(() =>
+            {
+                if (_runtimeErrorBanner == null || string.IsNullOrEmpty(text))
+                    return;
+                _runtimeErrorBanner.Text = text;
+                _runtimeErrorBanner.Hidden = false;
+                View.BringSubviewToFront(_runtimeErrorBanner);
             });
         }
 

@@ -89,6 +89,7 @@ namespace ZirconIosApp
         private static bool _hudInGame;
         private static int _slideSide;
         private static DateTime _lastHudStatusAt = DateTime.MinValue;
+        private static int _lastLoggedMagicCount = -1;
         private static volatile bool _autoAttack;
 
         private struct TouchInput
@@ -106,6 +107,7 @@ namespace ZirconIosApp
         internal static event Action<bool> HudVisibilityChanged;
         internal static event Action<string, int, int, int, int, int> HudStatusChanged;
         internal static event Action<string> DiagUpdated;
+        internal static event Action<string> RuntimeErrorUpdated;
         internal static event Action<string> ExitRequestedUi;
 
         internal static bool IsPaused => _paused;
@@ -252,6 +254,8 @@ namespace ZirconIosApp
                          message.StartsWith("SAVE_ERR", StringComparison.OrdinalIgnoreCase)))
                     {
                         RecordDiagEvent(message);
+                        if (_hudInGame && message.StartsWith("SAVE_ERR", StringComparison.OrdinalIgnoreCase))
+                            EmitRuntimeError(message);
                     }
                 };
                 MobileHostBridge.TranslateHook = T;
@@ -265,7 +269,7 @@ namespace ZirconIosApp
                 ConfigReader.DefaultBaseDirectory = _filesDir;
 
                 IosLog.Verbose = File.Exists(Path.Combine(_filesDir, "move_diag.txt"));
-                IosLog.Write("game thread start, files=" + _filesDir);
+                IosLog.Write("game thread start, files=" + _filesDir + " " + Program.InitialNoFileSummary);
 
                 _lastStage = "PrepareFiles";
                 ReportStatus("准备游戏资源...");
@@ -331,7 +335,7 @@ namespace ZirconIosApp
                 Config.VSync = true;
                 Config.LimitFPS = true;
                 Config.SmoothMove = true;
-                Config.CacheDuration = TimeSpan.FromMinutes(5);
+                Config.CacheDuration = TimeSpan.FromMinutes(2);
 
                 if (Config.GameSize.Width <= 0 || Config.GameSize.Height <= 0)
                     Config.GameSize = IosLayoutMath.ComputeGameSize(SurfaceWidth, SurfaceHeight, VulkanHost.BottomInset,
@@ -468,8 +472,10 @@ namespace ZirconIosApp
 
                 if (_frameErrors <= 5 || _frameErrors % 600 == 0)
                 {
-                    IosLog.Write($"frame error #{_frameErrors}: {e.GetType().Name}: {e.Message}" +
-                                 Environment.NewLine + e.StackTrace);
+                    string summary = $"frame#{_frameErrors}: {e.GetType().Name}: {e.Message}";
+                    IosLog.Write(summary + Environment.NewLine + e.StackTrace);
+                    if (_hudInGame)
+                        EmitRuntimeError(summary);
                 }
 
                 if (_frameErrors >= 1800)
@@ -573,14 +579,56 @@ namespace ZirconIosApp
 
         private static void LoadLibraries()
         {
+            int loaded = 0;
+            int missing = 0;
+            int failed = 0;
+            List<string> failSamples = new List<string>();
+
             foreach (KeyValuePair<LibraryFile, string> pair in Libraries.LibraryList)
             {
                 string libraryPath = Paths.ToLocal(pair.Value);
                 if (!File.Exists(libraryPath))
+                {
+                    missing++;
                     continue;
+                }
 
-                CEnvir.LibraryList[pair.Key] = new MirLibrary(libraryPath);
+                try
+                {
+                    CEnvir.LibraryList[pair.Key] = new MirLibrary(libraryPath);
+                    loaded++;
+                }
+                catch (Exception e)
+                {
+                    failed++;
+                    if (failSamples.Count < 6)
+                        failSamples.Add($"{pair.Key}:{e.GetType().Name}:{e.Message}");
+                }
             }
+
+            bool hasMIcon = CEnvir.LibraryList.ContainsKey(LibraryFile.MagicIcon);
+            bool hasMagic = CEnvir.LibraryList.ContainsKey(LibraryFile.Magic);
+            bool hasMagicEx = CEnvir.LibraryList.ContainsKey(LibraryFile.MagicEx);
+            IosLog.Write($"LoadLibraries: loaded={loaded} missing={missing} failed={failed} MIcon={hasMIcon} Magic={hasMagic} MagicEx={hasMagicEx}");
+            if (failSamples.Count > 0)
+            {
+                string sample = "SAVE_ERR: LoadLib failed(" + failed + "): " + string.Join("; ", failSamples);
+                IosLog.Write(sample);
+                RecordDiagEvent(sample);
+            }
+        }
+
+        private static void EmitRuntimeError(string message)
+        {
+            if (string.IsNullOrEmpty(message))
+                return;
+
+            string trimmed = message.Length > 160 ? message.Substring(0, 160) : message;
+            try
+            {
+                RuntimeErrorUpdated?.Invoke(trimmed);
+            }
+            catch { }
         }
 
         private static RenderingHostSettings CreateRenderingHostSettings()
@@ -906,7 +954,7 @@ namespace ZirconIosApp
 
                 string mappedStr = _diagLastMapped.HasValue ? $"({_diagLastMapped.Value.X},{_diagLastMapped.Value.Y})" : "null";
                 string text =
-                    $"[v-db1] scene={sceneSize.Width}x{sceneSize.Height} cli={clientSize.Width}x{clientSize.Height} bb={SurfaceWidth}x{SurfaceHeight} cr=({_diagLastContent.X},{_diagLastContent.Y},{_diagLastContent.Width}x{_diagLastContent.Height}) ns={_diagLastScale:F2}\n" +
+                    $"[v-gp1] scene={sceneSize.Width}x{sceneSize.Height} cli={clientSize.Width}x{clientSize.Height} bb={SurfaceWidth}x{SurfaceHeight} cr=({_diagLastContent.X},{_diagLastContent.Y},{_diagLastContent.Width}x{_diagLastContent.Height}) ns={_diagLastScale:F2}\n" +
                     $"{wbInfo}\n" +
                     $"T#{_diagTouchCount} a={_diagLastAction} px=({_diagLastPxX:F0},{_diagLastPxY:F0})->log={mappedStr} hit={_diagLastHit} foc={_diagLastFocus} clk=#{_diagClickCount}\n" +
                     $"ev={_diagLastEvent}";
@@ -1097,6 +1145,31 @@ namespace ZirconIosApp
                     UserObject me = MapObject.User;
                     if (me != null)
                     {
+                        int magicCount = me.Magics?.Count ?? 0;
+                        if (magicCount != _lastLoggedMagicCount)
+                        {
+                            _lastLoggedMagicCount = magicCount;
+                            bool hasMIcon = CEnvir.LibraryList.ContainsKey(LibraryFile.MagicIcon);
+                            bool hasMagic = CEnvir.LibraryList.ContainsKey(LibraryFile.Magic);
+                            int cellCount = game.MagicBox?.Magics?.Count ?? -1;
+                            IosLog.Write($"magics={magicCount} boxCells={cellCount} MIcon={hasMIcon} Magic={hasMagic}");
+                            if (magicCount > 0 && game.MagicBox != null && cellCount == 0)
+                            {
+                                try
+                                {
+                                    game.MagicBox.CreateTabs();
+                                    game.MagicBarBox?.UpdateIcons();
+                                    IosLog.Write($"magicBox refreshed -> {game.MagicBox.Magics?.Count ?? -1}");
+                                }
+                                catch (Exception ex)
+                                {
+                                    string err = "SAVE_ERR: MagicBox.CreateTabs: " + ex.Message;
+                                    IosLog.Write(err);
+                                    EmitRuntimeError(err);
+                                }
+                            }
+                        }
+
                         try
                         {
                             HudStatusChanged?.Invoke(me.Name ?? string.Empty, me.Level,

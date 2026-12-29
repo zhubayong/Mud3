@@ -1129,6 +1129,9 @@ namespace Client.Envir
         {
             if (MapObject.User.ObjectID == p.ObjectID)
             {
+#if IOS
+                MobileHostBridge.Log($"mount: {MapObject.User.Horse} -> {p.Horse}");
+#endif
                 MapObject.User.ServerTime = DateTime.MinValue;
                 MapObject.User.NextActionTime = CEnvir.Now + Globals.TurnTime;
             }

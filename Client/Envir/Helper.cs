@@ -4821,7 +4821,26 @@ static readonly Dictionary<string, DateTime> _skillCastTimes = new Dictionary<st
 
 
 
-                    user.AttemptAction(new ObjectAction(MirAction.Attack, direction, user.CurrentLocation, 0, MagicType.None, Element.None));
+                    if (user.Horse != HorseType.None)
+                    {
+                        if (scene.AutoPathRoute != null)
+                            scene.CancelAutoPath();
+
+                        if (CEnvir.Now >= user.NextActionTime && user.ActionQueue.Count == 0 && CEnvir.Now >= user.ServerTime)
+                        {
+                            user.ServerTime = CEnvir.Now.AddSeconds(3);
+                            CEnvir.Enqueue(new C.Mount());
+                        }
+                        _nextHunt = CEnvir.Now.AddMilliseconds(250);
+                    }
+                    else if (CEnvir.Now > user.AttackTime)
+                    {
+                        user.AttemptAction(new ObjectAction(MirAction.Attack, direction, user.CurrentLocation, 0, MagicType.None, Element.None));
+                    }
+                    else if (user.AttackTime > CEnvir.Now && user.AttackTime < _nextHunt)
+                    {
+                        _nextHunt = user.AttackTime;
+                    }
 
 
 

@@ -1157,7 +1157,7 @@ namespace Client.Envir
                 MobileHostBridge.Log("SAVE_ERR: " + firstLine);
 #endif
 
-                const string LogPath = @".\Errors\";
+                string LogPath = Paths.ToLocal(@".\Errors\");
 
                 LastError = ex;
                 string state = $"State = {Target?.DisplayRectangle}";
