@@ -60,12 +60,28 @@ namespace ZirconIosApp
 
         private static bool _pressPending;
         private static bool _pressLong;
+        private static bool _pressAllowLongRightClick;
         private static bool _touchFocusSink;
         private static int _pressX;
         private static int _pressY;
         private static DateTime _pressAt;
         private const int LongPressMs = 450;
         private const float PressSlop = 14F;
+
+        private static int _diagTouchCount;
+        private static int _diagClickCount;
+        private static int _diagLastAction = -1;
+        private static float _diagLastPxX;
+        private static float _diagLastPxY;
+        private static double _diagLastScale = 1D;
+        private static Rectangle _diagLastContent;
+        private static Size _diagLastLogical;
+        private static Point? _diagLastMapped;
+        private static string _diagLastHit = "-";
+        private static string _diagLastFocus = "-";
+        private static string _diagLastEvent = "-";
+        private static volatile bool _diagDirty;
+        private static long _diagLastPushTick;
 
         private static int _hudMoveDirection = -1;
         private static bool _hudMoveRun;
@@ -89,6 +105,7 @@ namespace ZirconIosApp
         internal static event Action GameStarted;
         internal static event Action<bool> HudVisibilityChanged;
         internal static event Action<string, int, int, int, int, int> HudStatusChanged;
+        internal static event Action<string> DiagUpdated;
         internal static event Action<string> ExitRequestedUi;
 
         internal static bool IsPaused => _paused;
@@ -222,7 +239,17 @@ namespace ZirconIosApp
                 AppDomain.CurrentDomain.UnhandledException += (o, e) =>
                     ReportFatal(e.ExceptionObject as Exception, "AppDomain.UnhandledException");
 
-                MobileHostBridge.LogSink = IosLog.Write;
+                MobileHostBridge.LogSink = message =>
+                {
+                    IosLog.Write(message);
+                    if (!string.IsNullOrEmpty(message) &&
+                        (message.StartsWith("region", StringComparison.OrdinalIgnoreCase) ||
+                         message.StartsWith("connect", StringComparison.OrdinalIgnoreCase) ||
+                         message.StartsWith("SAVE_ERR", StringComparison.OrdinalIgnoreCase)))
+                    {
+                        RecordDiagEvent(message);
+                    }
+                };
                 MobileHostBridge.TranslateHook = T;
                 MobileHostBridge.ExitHook = RequestExit;
                 MobileHostBridge.ToastHook = message => IosLog.Write("toast: " + message);
@@ -426,6 +453,7 @@ namespace ZirconIosApp
                 CEnvir.GameLoop();
                 InputTick();
                 HudTick();
+                PushDiagIfDue(false);
                 _frameErrors = 0;
             }
             catch (Exception e)
@@ -823,6 +851,62 @@ namespace ZirconIosApp
                 HandleTouch(input.Action, input.X, input.Y);
         }
 
+        internal static void RecordRawTouch(int action, float pxX, float pxY, Rectangle contentRect, Size logicalSize, Point? mapped, double scale)
+        {
+            _diagTouchCount++;
+            _diagLastAction = action;
+            _diagLastPxX = pxX;
+            _diagLastPxY = pxY;
+            _diagLastContent = contentRect;
+            _diagLastLogical = logicalSize;
+            _diagLastMapped = mapped;
+            _diagLastScale = scale;
+            _diagDirty = true;
+        }
+
+        internal static void RecordDiagEvent(string message)
+        {
+            if (string.IsNullOrEmpty(message))
+                return;
+
+            _diagLastEvent = message.Length > 96 ? message.Substring(0, 96) : message;
+            _diagDirty = true;
+        }
+
+        private static void PushDiagIfDue(bool force)
+        {
+            if (_hudInGame)
+                return;
+
+            long now = Environment.TickCount64;
+            if (!force && !_diagDirty && now - _diagLastPushTick < 400)
+                return;
+
+            _diagDirty = false;
+            _diagLastPushTick = now;
+            try
+            {
+                Size sceneSize = DXControl.ActiveScene?.Size ?? Size.Empty;
+                Size clientSize = CEnvir.Target?.ClientSize ?? Size.Empty;
+                string wbInfo = "wb=null";
+                if (DXControl.ActiveScene is LoginScene login && login.WangluoBox != null && !login.WangluoBox.IsDisposed)
+                {
+                    DXWangluoWindow wb = login.WangluoBox;
+                    Rectangle b0 = wb.GetRegionButtonDisplayArea(0);
+                    wbInfo = $"wb vis={(wb.IsVisible ? 1 : 0)} sc={wb.PanelScale:F1} area=({wb.DisplayArea.X},{wb.DisplayArea.Y},{wb.DisplayArea.Width}x{wb.DisplayArea.Height}) b0=({b0.X},{b0.Y},{b0.Width}x{b0.Height}) sel={(login._wangluoSelected ? 1 : 0)} att={login.ConnectionAttempt}";
+                }
+
+                string mappedStr = _diagLastMapped.HasValue ? $"({_diagLastMapped.Value.X},{_diagLastMapped.Value.Y})" : "null";
+                string text =
+                    $"[v-td2] scene={sceneSize.Width}x{sceneSize.Height} cli={clientSize.Width}x{clientSize.Height} bb={SurfaceWidth}x{SurfaceHeight} cr=({_diagLastContent.X},{_diagLastContent.Y},{_diagLastContent.Width}x{_diagLastContent.Height}) ns={_diagLastScale:F2}\n" +
+                    $"{wbInfo}\n" +
+                    $"T#{_diagTouchCount} a={_diagLastAction} px=({_diagLastPxX:F0},{_diagLastPxY:F0})->log={mappedStr} hit={_diagLastHit} foc={_diagLastFocus} clk=#{_diagClickCount}\n" +
+                    $"ev={_diagLastEvent}";
+                DiagUpdated?.Invoke(text);
+            }
+            catch { }
+        }
+
         private static void HandleTouch(int action, int x, int y)
         {
             try
@@ -835,6 +919,8 @@ namespace ZirconIosApp
                     case 0:
                         form.SimulateMouseMove(x, y);
                         DXControl hover = DXControl.MouseControl;
+                        _diagLastHit = hover == null ? "null" : $"{hover.GetType().Name}/{hover.Parent?.GetType().Name ?? "-"}";
+                        _diagLastFocus = DXControl.FocusControl?.GetType().Name ?? "null";
 
                         if (hover is DXTextBox hoverBox)
                         {
@@ -867,10 +953,13 @@ namespace ZirconIosApp
                         {
                             _pressPending = true;
                             _pressLong = false;
+                            // Buttons only react to left click; never turn a slow tap on a button into a right click.
+                            _pressAllowLongRightClick = hover is not DXButton;
                             _pressX = x;
                             _pressY = y;
                             _pressAt = DateTime.UtcNow;
                         }
+                        PushDiagIfDue(true);
                         break;
 
                     case 2:
@@ -910,13 +999,18 @@ namespace ZirconIosApp
                         }
 
                         FlushLeftDown(form);
+                        _diagLastHit = DXControl.MouseControl == null ? "null" : $"{DXControl.MouseControl.GetType().Name}/{DXControl.MouseControl.Parent?.GetType().Name ?? "-"}";
+                        _diagLastFocus = DXControl.FocusControl?.GetType().Name ?? "null";
+                        _diagClickCount++;
                         form.SimulateMouseClick(x, y);
                         form.SimulateMouseUp(x, y);
+                        PushDiagIfDue(true);
                         break;
                 }
             }
             catch (Exception e)
             {
+                RecordDiagEvent("touchEx: " + e.GetType().Name + ": " + e.Message);
                 IosLog.Write("touch failed: " + e);
             }
         }
@@ -933,7 +1027,7 @@ namespace ZirconIosApp
 
         private static void ProcessLongPress()
         {
-            if (!_pressPending || _pressLong)
+            if (!_pressPending || _pressLong || !_pressAllowLongRightClick)
                 return;
             if (CEnvir.Target is not global::System.Windows.Forms.Control form)
                 return;
@@ -942,11 +1036,12 @@ namespace ZirconIosApp
 
             lock (_touchLock)
             {
-                if (!_pressPending || (DateTime.UtcNow - _pressAt).TotalMilliseconds < LongPressMs)
+                if (!_pressPending || !_pressAllowLongRightClick || (DateTime.UtcNow - _pressAt).TotalMilliseconds < LongPressMs)
                     return;
 
                 _pressPending = false;
                 _pressLong = true;
+                RecordDiagEvent("longPress->RClick at " + _pressX + "," + _pressY);
 
                 form.SimulateMouseMove(_pressX, _pressY);
                 form.SimulateMouseDown(_pressX, _pressY, global::System.Windows.Forms.MouseButtons.Right);

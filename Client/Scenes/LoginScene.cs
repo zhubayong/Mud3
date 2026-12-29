@@ -381,7 +381,12 @@ namespace Client.Scenes
 
             ConnectingClient?.Close();
             ConnectingClient = new TcpClient();
-            ConnectingClient.BeginConnect(Config.GetRegionIP(), Config.GetRegionPort(), Connecting, ConnectingClient);
+            string targetIp = Config.GetRegionIP();
+            int targetPort = Config.GetRegionPort();
+#if IOS
+            MobileHostBridge.Log($"connect begin {targetIp}:{targetPort}");
+#endif
+            ConnectingClient.BeginConnect(targetIp, targetPort, Connecting, ConnectingClient);
 
             ConnectionTime = CEnvir.Now.AddSeconds(5);
             ConnectionAttempt++;
@@ -434,8 +439,18 @@ namespace Client.Scenes
                 ConnectingClient = null;
 
                 CEnvir.Connection = new CConnection(client);
+#if IOS
+                MobileHostBridge.Log("connect ok");
+#endif
             }
-            catch { }
+            catch (Exception ex)
+            {
+#if IOS
+                MobileHostBridge.Log("connect err: " + ex.GetType().Name + ": " + ex.Message);
+#else
+                _ = ex;
+#endif
+            }
         }
 
         /// <summary>
@@ -444,6 +459,9 @@ namespace Client.Scenes
         public void SelectRegion(int regionIndex)
         {
             Config.EnsureRegionsLoaded();
+#if IOS
+            MobileHostBridge.Log($"region select idx={regionIndex}");
+#endif
 
             if (regionIndex < 0 || regionIndex >= Config.Regions.Count) return;
 

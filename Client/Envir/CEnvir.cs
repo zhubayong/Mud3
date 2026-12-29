@@ -1130,6 +1130,11 @@ namespace Client.Envir
             {
                 if (++ErrorCount > 20 || String.Compare(ex, LastError, StringComparison.OrdinalIgnoreCase) == 0) return;
 
+#if IOS
+                string firstLine = (ex ?? string.Empty).Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? string.Empty;
+                MobileHostBridge.Log("SAVE_ERR: " + firstLine);
+#endif
+
                 const string LogPath = @".\Errors\";
 
                 LastError = ex;

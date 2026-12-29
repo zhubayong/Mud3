@@ -20,6 +20,7 @@ namespace ZirconIosApp
         private UILabel _statusLabel;
         private UIProgressView _progressBar;
         private UILabel _progressLabel;
+        private UILabel _diagLabel;
         private UITextView _errorView;
         private UIButton _copyErrorButton;
         private string _lastErrorText = string.Empty;
@@ -49,6 +50,21 @@ namespace ZirconIosApp
                 AutoresizingMask = UIViewAutoresizing.FlexibleWidth | UIViewAutoresizing.FlexibleHeight,
             };
             View.AddSubview(_hud);
+
+            _diagLabel = new UILabel
+            {
+                Text = "[v-td2] starting...",
+                TextColor = UIColor.FromRGB(180, 255, 180),
+                BackgroundColor = UIColor.FromRGBA(0, 0, 0, 175),
+                Font = UIFont.FromName("Menlo", 10F) ?? UIFont.SystemFontOfSize(10F),
+                Lines = 5,
+                LineBreakMode = UILineBreakMode.TailTruncation,
+                UserInteractionEnabled = false,
+                Hidden = true,
+            };
+            _diagLabel.Layer.CornerRadius = 6;
+            _diagLabel.Layer.MasksToBounds = true;
+            View.AddSubview(_diagLabel);
 
             _overlay = new UIView(View.Bounds)
             {
@@ -147,6 +163,7 @@ namespace ZirconIosApp
             IosHost.GameStarted += OnGameStarted;
             IosHost.HudVisibilityChanged += OnHudVisibilityChanged;
             IosHost.HudStatusChanged += OnHudStatusChanged;
+            IosHost.DiagUpdated += OnDiagUpdated;
             IosHost.ExitRequestedUi += OnExitRequested;
 
             IosLog.Write("GameViewController loaded");
@@ -160,6 +177,12 @@ namespace ZirconIosApp
                 _surface.Frame = View.Bounds;
             if (_hud != null)
                 _hud.Frame = View.Bounds;
+            if (_diagLabel != null)
+            {
+                UIEdgeInsets safe = View.SafeAreaInsets;
+                NFloat diagW = (NFloat)Math.Max(220D, Math.Min(680D, (double)View.Bounds.Width - (double)safe.Left - (double)safe.Right - 16D));
+                _diagLabel.Frame = new CGRect(safe.Left + 8, safe.Top + 6, diagW, 66);
+            }
             if (_overlay != null)
                 _overlay.Frame = View.Bounds;
             if (_overlay != null && _statusLabel != null)
@@ -341,7 +364,22 @@ namespace ZirconIosApp
                 if (_progressLabel != null)
                     _progressLabel.Hidden = true;
                 if (_overlay != null)
+                {
                     _overlay.Hidden = true;
+                    _overlay.UserInteractionEnabled = false;
+                }
+                if (_diagLabel != null)
+                    _diagLabel.Hidden = false;
+            });
+        }
+
+        private void OnDiagUpdated(string text)
+        {
+            UIApplication.SharedApplication.BeginInvokeOnMainThread(() =>
+            {
+                if (_diagLabel == null)
+                    return;
+                _diagLabel.Text = text ?? string.Empty;
             });
         }
 
@@ -351,6 +389,8 @@ namespace ZirconIosApp
             {
                 if (_hud != null)
                     _hud.Hidden = !visible;
+                if (_diagLabel != null)
+                    _diagLabel.Hidden = visible;
             });
         }
 
@@ -377,7 +417,10 @@ namespace ZirconIosApp
                     _errorView.Hidden = true;
                 if (_copyErrorButton != null)
                     _copyErrorButton.Hidden = true;
+                if (_diagLabel != null)
+                    _diagLabel.Hidden = true;
                 _overlay.Hidden = false;
+                _overlay.UserInteractionEnabled = true;
                 if (_statusLabel != null)
                 {
                     string text = reason ?? string.Empty;

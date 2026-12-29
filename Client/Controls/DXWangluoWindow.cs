@@ -27,6 +27,17 @@ namespace Client.Controls
         public float PanelScale => _panelScale;
         public override float LocalUIScale => _panelScale;
 
+        public int RegionButtonCount => _regionButtons.Count;
+
+        public Rectangle GetRegionButtonDisplayArea(int index)
+        {
+            if (index < 0 || index >= _regionButtons.Count)
+                return Rectangle.Empty;
+
+            DXButton btn = _regionButtons[index];
+            return btn != null && !btn.IsDisposed ? btn.DisplayArea : Rectangle.Empty;
+        }
+
         public override WindowType Type => WindowType.WangluoBox;
         public override bool CustomSize => false;
         public override bool AutomaticVisibility => false;
@@ -137,6 +148,9 @@ namespace Client.Controls
 
         private void OnRegionButtonClicked(int idx)
         {
+#if IOS
+            MobileHostBridge.Log($"region btn click idx={idx}");
+#endif
             if (idx < 0 || idx >= Config.Regions.Count) return;
 
             Config.RegionInfo region = Config.Regions[idx];

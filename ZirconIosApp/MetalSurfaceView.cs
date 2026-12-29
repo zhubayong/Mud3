@@ -56,9 +56,29 @@ namespace ZirconIosApp
         public override void TouchesBegan(NSSet touches, UIEvent evt)
         {
             base.TouchesBegan(touches, evt);
+            if (touches == null)
+                return;
+
+            // Recover if a previous touch ended or was cancelled without clearing _activeTouch.
+            if (_activeTouch != null &&
+                (_activeTouch.Phase == UITouchPhase.Ended || _activeTouch.Phase == UITouchPhase.Cancelled))
+            {
+                _activeTouch = null;
+            }
+
             if (_activeTouch == null)
-                _activeTouch = touches?.AnyObject as UITouch;
-            if (_activeTouch != null && touches != null && touches.Contains(_activeTouch))
+            {
+                foreach (NSObject obj in touches)
+                {
+                    if (obj is UITouch candidate)
+                    {
+                        _activeTouch = candidate;
+                        break;
+                    }
+                }
+            }
+
+            if (_activeTouch != null && touches.Contains(_activeTouch))
                 ForwardTouch(0, _activeTouch);
         }
 
@@ -107,6 +127,7 @@ namespace ZirconIosApp
                 Size logicalSize = Client.Controls.DXControl.ActiveScene?.Size ?? Client.Envir.Config.GameSize;
 
                 Point? mapped = IosLayoutMath.MapTouchToLogical(pxX, pxY, contentRect, logicalSize);
+                IosHost.RecordRawTouch(action, pxX, pxY, contentRect, logicalSize, mapped, scale);
                 if (!mapped.HasValue)
                     return;
 
@@ -121,6 +142,7 @@ namespace ZirconIosApp
             }
             catch (Exception e)
             {
+                IosHost.RecordDiagEvent("touchFwdEx: " + e.GetType().Name + ": " + e.Message);
                 IosLog.Write("touch forward failed: " + e.Message);
             }
         }
