@@ -99,19 +99,25 @@ namespace Library
             }
         }
 
+        public static string DefaultBaseDirectory { get; set; }
+
         public static string AdjustPath(string originalPath, Assembly assembly)
         {
             // 配置路径同样写成 ".\Zircon.ini"：Android 上反斜杠不是分隔符，先归一化
             originalPath = Paths.ToLocal(originalPath);
 
+            string baseDir = !string.IsNullOrEmpty(DefaultBaseDirectory)
+                ? DefaultBaseDirectory
+                : AppDomain.CurrentDomain.BaseDirectory;
+
             var subFolder = GetSubFolder(assembly);
 
             if (!string.IsNullOrEmpty(subFolder))
             {
-                return Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, subFolder, $"{originalPath}"));
+                return Path.GetFullPath(Path.Combine(baseDir, subFolder, $"{originalPath}"));
             }
 
-            return Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, $"{originalPath}"));
+            return Path.GetFullPath(Path.Combine(baseDir, $"{originalPath}"));
         }
 
         private static string GetSubFolder(Assembly assembly)

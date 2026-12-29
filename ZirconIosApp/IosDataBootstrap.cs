@@ -268,9 +268,10 @@ namespace ZirconIosApp
                 foreach (IosManifestEntry entry in manifest.Files)
                 {
                     string target = ResolvePath(entry.Path);
+                    bool forceVerify = string.Equals(entry.Path?.Replace('\\', '/'), "Data/System.db", StringComparison.OrdinalIgnoreCase);
                     if (File.Exists(target) &&
                         new FileInfo(target).Length == entry.Size &&
-                        (!config.VerifyExisting || MatchesMd5(target, entry.Md5)))
+                        ((!config.VerifyExisting && !forceVerify) || MatchesMd5(target, entry.Md5)))
                     {
                         doneBytes += Math.Max(0, entry.Size);
                         doneFiles++;

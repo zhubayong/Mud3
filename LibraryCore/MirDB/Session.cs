@@ -20,6 +20,8 @@ namespace MirDB
         public const string SystemDatabaseInfoName = "System";
         private static readonly Regex SystemVersionRegex = new Regex(@"^(?<year>\d{4})\.(?<month>\d{2})\.(?<day>\d{2})\.(?<count>\d+)$", RegexOptions.Compiled);
 
+        public static string DefaultBaseDirectory { get; set; }
+
         public string Root { get; }
         public SessionMode Mode { get; }
 
@@ -74,8 +76,11 @@ namespace MirDB
 
         public Session(SessionMode mode, string root = @".\Database\", string backup = @".\Backup\")
         {
-            Root = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, root));
-            BackupRoot = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, backup));
+            string baseDir = !string.IsNullOrEmpty(DefaultBaseDirectory)
+                ? DefaultBaseDirectory
+                : AppDomain.CurrentDomain.BaseDirectory;
+            Root = Path.GetFullPath(Path.Combine(baseDir, root));
+            BackupRoot = Path.GetFullPath(Path.Combine(baseDir, backup));
 
             Mode = mode;
         }

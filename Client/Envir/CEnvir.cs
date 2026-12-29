@@ -494,7 +494,15 @@ namespace Client.Envir
             {
                 try
                 {
-                    Session = new MirDB.Session(SessionMode.Users, Paths.ToLocal(@".\Data\")) { BackUp = false };
+                    string dataRoot = Path.GetFullPath(Paths.ToLocal(@".\Data\"));
+                    string backupRoot = Path.GetFullPath(Paths.ToLocal(@".\Backup\"));
+                    string sep = Path.DirectorySeparatorChar.ToString();
+                    if (!dataRoot.EndsWith(sep, StringComparison.Ordinal))
+                        dataRoot += sep;
+                    if (!backupRoot.EndsWith(sep, StringComparison.Ordinal))
+                        backupRoot += sep;
+
+                    Session = new MirDB.Session(SessionMode.Users, dataRoot, backupRoot) { BackUp = false };
 
                     Session.Initialize(
                         Assembly.GetAssembly(typeof(ItemInfo)),
@@ -503,6 +511,10 @@ namespace Client.Envir
 
                     ClientSystemDatabaseVersion = Session.SystemDatabaseVersion;
                     ClientSystemDatabaseExists = Session.SystemDatabaseExists;
+
+#if IOS
+                    MobileHostBridge.Log($"db init exists={ClientSystemDatabaseExists} ver={ClientSystemDatabaseVersion ?? "null"} path={Session.SystemPath}");
+#endif
 
                     if (!ClientSystemDatabaseExists) return;
 
@@ -568,6 +580,16 @@ namespace Client.Envir
 #endif
 
                     Loaded = true;
+#if IOS
+                    MobileHostBridge.Log($"db loaded ok ver={ClientSystemDatabaseVersion ?? "null"}");
+#endif
+                }
+                catch (Exception ex)
+                {
+#if IOS
+                    MobileHostBridge.Log($"SAVE_ERR: LoadDB: {ex.GetType().Name}: {ex.Message}");
+#endif
+                    SaveException(ex);
                 }
                 finally
                 {

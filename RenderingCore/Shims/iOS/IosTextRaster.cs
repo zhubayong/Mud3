@@ -378,9 +378,9 @@ namespace System.Drawing
                     if (sa == 0)
                         continue;
 
-                    int sb = src[si];
+                    int sr = src[si];
                     int sg = src[si + 1];
-                    int sr = src[si + 2];
+                    int sb = src[si + 2];
                     if (sa < 255)
                     {
                         sb = Math.Min(255, sb * 255 / sa);
