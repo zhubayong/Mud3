@@ -27,6 +27,45 @@ namespace ZirconIosApp
 
         public static readonly int[] IosUiScalePresets = { 100, 150, 175, 200 };
 
+        public const float JoystickDeadZone = 0.18F;
+        public const float JoystickRunZone = 0.78F;
+        private static readonly int[] JoystickSectorToDirection = { 2, 3, 4, 5, 6, 7, 0, 1 };
+
+        /// <summary>
+        /// Ports Android JoystickView's 8-way direction, dead-zone, inner walk-zone,
+        /// and outer run-zone math with zero UIKit dependency for unit testing.
+        /// </summary>
+        public static (int Direction, bool Running, float ClampedDx, float ClampedDy) ComputeJoystickOutput(
+            float dx, float dy, float radius)
+        {
+            if (radius <= 0F || float.IsNaN(dx) || float.IsNaN(dy) || float.IsNaN(radius) ||
+                float.IsInfinity(dx) || float.IsInfinity(dy) || float.IsInfinity(radius))
+                return (-1, false, 0F, 0F);
+
+            float knobRadius = radius * 0.38F;
+            float max = MathF.Max(1F, radius - knobRadius * 0.4F);
+            float distance = MathF.Sqrt(dx * dx + dy * dy);
+
+            if (distance > max && distance > 0F)
+            {
+                dx = dx / distance * max;
+                dy = dy / distance * max;
+                distance = max;
+            }
+
+            int dir = -1;
+            if (distance >= radius * JoystickDeadZone)
+            {
+                double angle = Math.Atan2(dy, dx) * 180D / Math.PI;
+                int sector = (int)Math.Round(angle / 45D);
+                sector = ((sector % 8) + 8) % 8;
+                dir = JoystickSectorToDirection[sector];
+            }
+
+            bool run = dir >= 0 && distance >= max * JoystickRunZone;
+            return (dir, run, dx, dy);
+        }
+
         public static int NormalizeIosUiScalePercent(int percent)
         {
             if (percent <= 100)

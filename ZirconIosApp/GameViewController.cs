@@ -57,7 +57,7 @@ namespace ZirconIosApp
 
             _diagLabel = new UILabel
             {
-                Text = "[v-snd1] starting...",
+                Text = "[v-joy1] starting...",
                 TextColor = UIColor.FromRGB(180, 255, 180),
                 BackgroundColor = UIColor.FromRGBA(0, 0, 0, 175),
                 Font = UIFont.FromName("Menlo", 10F) ?? UIFont.SystemFontOfSize(10F),
@@ -471,7 +471,11 @@ namespace ZirconIosApp
             UIApplication.SharedApplication.BeginInvokeOnMainThread(() =>
             {
                 if (_hud != null)
+                {
+                    if (!visible)
+                        _hud.ResetInput();
                     _hud.Hidden = !visible;
+                }
                 if (_diagLabel != null)
                     _diagLabel.Hidden = visible;
             });

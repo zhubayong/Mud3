@@ -26,6 +26,7 @@ namespace Zircon.IosCore.Tests
             HostBridgeTests();
             LibrarySmokeTests();
             TestAudioMath();
+            JoystickTests();
 
             Console.WriteLine("TOTAL=" + _total + " PASS=" + _pass + " FAIL=" + _fail);
             return _fail == 0 ? 0 : 1;
@@ -333,6 +334,33 @@ namespace Zircon.IosCore.Tests
             CheckEqual("audio_throttle_20ms", true, IosAudioMath.ShouldThrottleSfx(100, 120));
             CheckEqual("audio_throttle_40ms", false, IosAudioMath.ShouldThrottleSfx(100, 140));
             CheckEqual("audio_throttle_100ms", false, IosAudioMath.ShouldThrottleSfx(100, 200));
+        }
+
+        private static void JoystickTests()
+        {
+            const float r = 70F;
+            float max = r - (r * 0.38F) * 0.4F;
+
+            var dead = IosLayoutMath.ComputeJoystickOutput(5F, 0F, r);
+            Check("joy_dead_zone", dead.Direction == -1 && !dead.Running);
+
+            var walkR = IosLayoutMath.ComputeJoystickOutput(30F, 0F, r);
+            Check("joy_walk_right", walkR.Direction == 2 && !walkR.Running);
+
+            var runR = IosLayoutMath.ComputeJoystickOutput(65F, 0F, r);
+            Check("joy_run_right", runR.Direction == 2 && runR.Running);
+
+            var runU = IosLayoutMath.ComputeJoystickOutput(0F, -65F, r);
+            Check("joy_run_up", runU.Direction == 0 && runU.Running);
+
+            var runD = IosLayoutMath.ComputeJoystickOutput(0F, 65F, r);
+            Check("joy_run_down", runD.Direction == 4 && runD.Running);
+
+            var runL = IosLayoutMath.ComputeJoystickOutput(-65F, 0F, r);
+            Check("joy_run_left", runL.Direction == 6 && runL.Running);
+
+            var clamped = IosLayoutMath.ComputeJoystickOutput(500F, 0F, r);
+            Check("joy_clamp_max", clamped.Direction == 2 && clamped.Running && clamped.ClampedDx <= max + 0.01F);
         }
     }
 }

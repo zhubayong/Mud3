@@ -22,7 +22,7 @@ namespace ZirconIosApp
     /// <summary>
     /// Native UIKit HUD styled after the Mir3 mobile layout:
     /// - Left collapsible vertical rail (任务 / 邮件 / 队伍 / 行会)
-    /// - Dual frosted pearl joysticks (跑步 / 行走)
+    /// - Bottom-left single 8-way joystick ported from Android (inner walk / outer run)
     /// - Bottom-right radial 8-skill arc, primary attack, target/pickup helpers,
     ///   auto-hunt / mount pair, and 2x3 function cluster
     /// - Compact top shortcut strip with live UI scale toggle (1x / 1.5x / 1.75x / 2x)
@@ -33,8 +33,7 @@ namespace ZirconIosApp
         private readonly IosActionButtonView[] _railTabs;
         private bool _railCollapsed;
 
-        private readonly IosVirtualJoystickView _runJoystick;
-        private readonly IosVirtualJoystickView _walkJoystick;
+        private readonly IosVirtualJoystickView _joystick;
 
         private readonly IosActionButtonView _attackButton;
         private readonly IosActionButtonView _cycleTargetButton;
@@ -77,9 +76,8 @@ namespace ZirconIosApp
                 new IosActionButtonView("行\n会", () => IosHost.RequestOpen(15), ActionButtonStyle.RailTab),
             };
 
-            // Dual frosted pearl joysticks
-            _runJoystick = new IosVirtualJoystickView(1, "跑步", forceRun: true);
-            _walkJoystick = new IosVirtualJoystickView(2, "行走", forceRun: false);
+            // Single 8-way virtual joystick ported from Android
+            _joystick = new IosVirtualJoystickView();
 
             // Right combat controls
             _attackButton = new IosActionButtonView("攻", IosHost.RequestBasicAttack, ActionButtonStyle.PrimaryAttack);
@@ -118,8 +116,7 @@ namespace ZirconIosApp
             foreach (IosActionButtonView tab in _railTabs)
                 AddSubview(tab);
 
-            AddSubview(_runJoystick);
-            AddSubview(_walkJoystick);
+            AddSubview(_joystick);
             AddSubview(_status);
 
             AddSubview(_attackButton);
@@ -203,6 +200,11 @@ namespace ZirconIosApp
             _status.SetStatus(name, level, hp, hpMax, mp, mpMax);
         }
 
+        public void ResetInput()
+        {
+            _joystick?.Release();
+        }
+
         public override void LayoutSubviews()
         {
             base.LayoutSubviews();
@@ -230,14 +232,12 @@ namespace ZirconIosApp
             for (int i = 0; i < _railTabs.Length; i++)
                 _railTabs[i].Frame = new CGRect(railX + 1F, tabY + i * (tabH + tabGap), tabW, tabH);
 
-            // Dual frosted pearl joysticks
-            float walkSize = 74F;
-            float runSize = 116F;
-            float joyX = safeLeft + 52F;
-            float walkY = bottom - walkSize;
-            float runY = walkY - 8F - runSize;
-            _walkJoystick.Frame = new CGRect(joyX, walkY, walkSize, walkSize);
-            _runJoystick.Frame = new CGRect(joyX, runY, runSize, runSize);
+            // Single 8-way virtual joystick ported from Android (bottom-left, clear of rail)
+            float joyBottom = height - MathF.Max(8F, safeBottom * 0.45F);
+            float joystickSize = MathF.Min(height * 0.38F, 144F);
+            float joyX = safeLeft + 48F;
+            float joyY = joyBottom - joystickSize;
+            _joystick.Frame = new CGRect(joyX, joyY, joystickSize, joystickSize);
 
             // Bottom-right cluster anchors: hug the corner more tightly while staying clear
             // of the landscape notch (~30pt) and curved corner bevel.
@@ -301,8 +301,8 @@ namespace ZirconIosApp
             _mountButton.Frame = new CGRect(fnCol2, mountY, pairSize, pairSize);
             _autoButton.Frame = new CGRect(fnCol2, autoY, pairSize, pairSize);
 
-            // Compact bottom-center status bar between walk joystick and 2x3 cluster
-            float statusLeft = joyX + walkSize + 14F;
+            // Compact bottom-center status bar between joystick and 2x3 cluster
+            float statusLeft = joyX + joystickSize + 12F;
             float maxStatusW = Math.Max(130F, fnCol0 - 10F - statusLeft);
             float statusWidth = Math.Min(190F, maxStatusW);
             float statusX = statusLeft + Math.Max(0F, (maxStatusW - statusWidth) / 2F);
@@ -326,9 +326,11 @@ namespace ZirconIosApp
 
         public override bool PointInside(CGPoint point, UIEvent uievent)
         {
+            bool hitJoystick = _joystick != null && !_joystick.Hidden &&
+                _joystick.PointInside(ConvertPointToView(point, _joystick), uievent);
+
             if (Hit(_railToggleButton, point) ||
-                Hit(_runJoystick, point) ||
-                Hit(_walkJoystick, point) ||
+                hitJoystick ||
                 Hit(_status, point) ||
                 Hit(_attackButton, point) ||
                 Hit(_cycleTargetButton, point) ||
@@ -369,77 +371,96 @@ namespace ZirconIosApp
             => view != null && !view.Hidden && view.Frame.Contains(point);
     }
 
+    /// <summary>
+    /// 8-way virtual joystick ported from Android ZDApp/MobileHud.cs JoystickView.
+    /// Inner ring walks; pushing past 78% of max travel runs.
+    /// </summary>
     public sealed class IosVirtualJoystickView : UIView
     {
-        private static readonly int[] SectorToDirection = { 2, 3, 4, 5, 6, 7, 0, 1 };
-        private const float DeadZone = 0.18F;
-
-        private readonly int _sourceId;
-        private readonly bool _forceRun;
-        private readonly UIView _baseDisk;
-        private readonly UIView _knob;
-        private readonly UILabel _knobLabel;
         private UITouch _activeTouch;
+        private float _knobDx;
+        private float _knobDy;
         private int _direction = -1;
         private bool _running;
 
         public Action<int> DirectionChanged { get; set; }
         public Action<bool> RunChanged { get; set; }
 
-        public IosVirtualJoystickView(int sourceId, string label, bool forceRun)
+        public IosVirtualJoystickView()
             : base(CGRect.Empty)
         {
-            _sourceId = sourceId;
-            _forceRun = forceRun;
-
+            Opaque = false;
             BackgroundColor = UIColor.Clear;
             UserInteractionEnabled = true;
             MultipleTouchEnabled = false;
-
-            // Frosted pearl translucent pad
-            _baseDisk = new UIView(CGRect.Empty)
-            {
-                BackgroundColor = UIColor.FromRGBA(248, 244, 232, 78),
-                UserInteractionEnabled = false,
-            };
-            _baseDisk.Layer.BorderWidth = 1.5F;
-            _baseDisk.Layer.BorderColor = UIColor.FromRGBA(255, 252, 240, 145).CGColor;
-
-            // Dark bronze-gold knob with Chinese caption
-            _knob = new UIView(CGRect.Empty)
-            {
-                BackgroundColor = UIColor.FromRGBA(42, 32, 20, 225),
-                UserInteractionEnabled = false,
-            };
-            _knob.Layer.BorderWidth = 1.5F;
-            _knob.Layer.BorderColor = UIColor.FromRGBA(218, 178, 92, 230).CGColor;
-            _knob.Layer.ShadowColor = UIColor.Black.CGColor;
-            _knob.Layer.ShadowOpacity = 0.45F;
-            _knob.Layer.ShadowRadius = 3F;
-            _knob.Layer.ShadowOffset = new CGSize(0, 1);
-
-            _knobLabel = new UILabel
-            {
-                Text = label ?? string.Empty,
-                TextColor = UIColor.FromRGBA(248, 236, 202, 255),
-                Font = UIFont.BoldSystemFontOfSize(forceRun ? 11F : 9.5F),
-                TextAlignment = UITextAlignment.Center,
-                AdjustsFontSizeToFitWidth = true,
-                MinimumScaleFactor = 0.7F,
-                UserInteractionEnabled = false,
-            };
-            _knob.AddSubview(_knobLabel);
-
-            AddSubview(_baseDisk);
-            AddSubview(_knob);
+            ContentMode = UIViewContentMode.Redraw;
         }
 
-        public override void LayoutSubviews()
+        private float GetRadius()
+            => MathF.Max(1F, MathF.Min((float)Bounds.Width, (float)Bounds.Height) / 2F - 3F);
+
+        public override bool PointInside(CGPoint point, UIEvent uievent)
         {
-            base.LayoutSubviews();
-            _baseDisk.Frame = Bounds;
-            _baseDisk.Layer.CornerRadius = MathF.Min((float)Bounds.Width, (float)Bounds.Height) / 2F;
-            ResetKnob();
+            if (Hidden || !UserInteractionEnabled || Alpha <= 0.01F)
+                return false;
+
+            float cx = (float)Bounds.Width / 2F;
+            float cy = (float)Bounds.Height / 2F;
+            float dx = (float)point.X - cx;
+            float dy = (float)point.Y - cy;
+            float limit = GetRadius() * 1.12F;
+            return dx * dx + dy * dy <= limit * limit;
+        }
+
+        public override void Draw(CGRect rect)
+        {
+            CGContext ctx = UIGraphics.GetCurrentContext();
+            if (ctx == null)
+                return;
+
+            float w = (float)Bounds.Width;
+            float h = (float)Bounds.Height;
+            float cx = w / 2F;
+            float cy = h / 2F;
+            float radius = GetRadius();
+            float knobRadius = radius * 0.38F;
+
+            // Base disk fill + bronze stroke
+            CGRect baseRect = new CGRect(cx - radius, cy - radius, radius * 2F, radius * 2F);
+            ctx.SetFillColor(0F, 0F, 0F, 90F / 255F);
+            ctx.AddEllipseInRect(baseRect);
+            ctx.DrawPath(CGPathDrawingMode.Fill);
+
+            ctx.SetStrokeColor(200F / 255F, 165F / 255F, 90F / 255F, 170F / 255F);
+            ctx.SetLineWidth(2F);
+            ctx.AddEllipseInRect(baseRect);
+            ctx.DrawPath(CGPathDrawingMode.Stroke);
+
+            // 8 direction ticks
+            ctx.SetStrokeColor(230F / 255F, 210F / 255F, 170F / 255F, 120F / 255F);
+            ctx.SetLineWidth(2F);
+            for (int i = 0; i < 8; i++)
+            {
+                double a = i * Math.PI / 4D;
+                float cos = (float)Math.Cos(a);
+                float sin = (float)Math.Sin(a);
+                ctx.MoveTo(cx + cos * (radius * 0.72F), cy + sin * (radius * 0.72F));
+                ctx.AddLineToPoint(cx + cos * (radius * 0.90F), cy + sin * (radius * 0.90F));
+            }
+            ctx.StrokePath();
+
+            // Knob fill + dark bronze stroke
+            float kx = cx + _knobDx;
+            float ky = cy + _knobDy;
+            CGRect knobRect = new CGRect(kx - knobRadius, ky - knobRadius, knobRadius * 2F, knobRadius * 2F);
+            ctx.SetFillColor(235F / 255F, 225F / 255F, 200F / 255F, 150F / 255F);
+            ctx.AddEllipseInRect(knobRect);
+            ctx.DrawPath(CGPathDrawingMode.Fill);
+
+            ctx.SetStrokeColor(120F / 255F, 95F / 255F, 55F / 255F, 220F / 255F);
+            ctx.SetLineWidth(2F);
+            ctx.AddEllipseInRect(knobRect);
+            ctx.DrawPath(CGPathDrawingMode.Stroke);
         }
 
         public override void TouchesBegan(NSSet touches, UIEvent evt)
@@ -448,7 +469,7 @@ namespace ZirconIosApp
             if (_activeTouch != null)
                 return;
 
-            UITouch touch = touches.AnyObject as UITouch;
+            UITouch touch = touches?.AnyObject as UITouch;
             if (touch == null)
                 return;
 
@@ -459,98 +480,75 @@ namespace ZirconIosApp
         public override void TouchesMoved(NSSet touches, UIEvent evt)
         {
             base.TouchesMoved(touches, evt);
-            if (_activeTouch == null)
+            if (_activeTouch == null || touches == null || !touches.Contains(_activeTouch))
                 return;
 
-            UITouch touch = touches.AnyObject as UITouch;
-            if (touch == null || !ReferenceEquals(touch, _activeTouch))
-                return;
-
-            UpdateFromTouch(touch);
+            UpdateFromTouch(_activeTouch);
         }
 
         public override void TouchesEnded(NSSet touches, UIEvent evt)
         {
             base.TouchesEnded(touches, evt);
-            if (_activeTouch != null && ReferenceEquals(touches.AnyObject, _activeTouch))
+            if (_activeTouch != null && touches != null && touches.Contains(_activeTouch))
                 Release();
         }
 
         public override void TouchesCancelled(NSSet touches, UIEvent evt)
         {
             base.TouchesCancelled(touches, evt);
-            Release();
+            if (_activeTouch != null && (touches == null || touches.Contains(_activeTouch)))
+                Release();
         }
 
         private void UpdateFromTouch(UITouch touch)
         {
             CGPoint point = touch.LocationInView(this);
-            float centerX = (float)Bounds.Width / 2F;
-            float centerY = (float)Bounds.Height / 2F;
-            float radius = Math.Min(centerX, centerY);
-            float knobSize = _forceRun ? 46F : 36F;
-            float dx = (float)point.X - centerX;
-            float dy = (float)point.Y - centerY;
-            float distance = MathF.Sqrt(dx * dx + dy * dy);
-            float max = MathF.Max(1F, radius - knobSize / 2F - 2F);
+            float cx = (float)Bounds.Width / 2F;
+            float cy = (float)Bounds.Height / 2F;
+            float radius = GetRadius();
+            float dx = (float)point.X - cx;
+            float dy = (float)point.Y - cy;
 
-            if (distance > max && distance > 0F)
-            {
-                dx = dx / distance * max;
-                dy = dy / distance * max;
-                distance = max;
-            }
+            var (next, run, clampedDx, clampedDy) = IosLayoutMath.ComputeJoystickOutput(dx, dy, radius);
+            _knobDx = clampedDx;
+            _knobDy = clampedDy;
 
-            PositionKnob(dx, dy);
-
-            int next = -1;
-            if (distance >= radius * DeadZone)
-            {
-                double angle = Math.Atan2(dy, dx) * 180D / Math.PI;
-                int sector = (int)Math.Round(angle / 45D);
-                sector = ((sector % 8) + 8) % 8;
-                next = SectorToDirection[sector];
-            }
-
-            bool run = next >= 0 && _forceRun;
             if (next != _direction || run != _running)
             {
+                bool dirChanged = next != _direction;
+                bool runChanged = run != _running;
                 _direction = next;
                 _running = run;
-                IosHost.SetMoveInput(_sourceId, next, run);
-                DirectionChanged?.Invoke(next);
-                RunChanged?.Invoke(run);
+                IosHost.SetMoveInput(1, next, run);
+                if (dirChanged)
+                    DirectionChanged?.Invoke(next);
+                if (runChanged)
+                    RunChanged?.Invoke(run);
             }
+
+            SetNeedsDisplay();
         }
 
-        private void PositionKnob(float dx, float dy)
-        {
-            float knobSize = _forceRun ? 46F : 36F;
-            float centerX = (float)Bounds.Width / 2F + dx;
-            float centerY = (float)Bounds.Height / 2F + dy;
-            _knob.Frame = new CGRect(centerX - knobSize / 2F, centerY - knobSize / 2F, knobSize, knobSize);
-            _knob.Layer.CornerRadius = knobSize / 2F;
-            _knobLabel.Frame = _knob.Bounds.Inset(2, 2);
-        }
-
-        private void ResetKnob()
-        {
-            PositionKnob(0F, 0F);
-        }
-
-        private void Release()
+        public void Release()
         {
             _activeTouch = null;
-            ResetKnob();
+            _knobDx = 0F;
+            _knobDy = 0F;
 
             if (_direction != -1 || _running)
             {
+                bool dirChanged = _direction != -1;
+                bool runChanged = _running;
                 _direction = -1;
                 _running = false;
-                IosHost.SetMoveInput(_sourceId, -1, false);
-                DirectionChanged?.Invoke(-1);
-                RunChanged?.Invoke(false);
+                IosHost.SetMoveInput(1, -1, false);
+                if (dirChanged)
+                    DirectionChanged?.Invoke(-1);
+                if (runChanged)
+                    RunChanged?.Invoke(false);
             }
+
+            SetNeedsDisplay();
         }
     }
 
