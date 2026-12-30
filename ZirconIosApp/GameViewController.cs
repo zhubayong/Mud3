@@ -57,7 +57,7 @@ namespace ZirconIosApp
 
             _diagLabel = new UILabel
             {
-                Text = "[v-hud2] starting...",
+                Text = "[v-hud3] starting...",
                 TextColor = UIColor.FromRGB(180, 255, 180),
                 BackgroundColor = UIColor.FromRGBA(0, 0, 0, 175),
                 Font = UIFont.FromName("Menlo", 10F) ?? UIFont.SystemFontOfSize(10F),

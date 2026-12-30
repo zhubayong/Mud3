@@ -239,18 +239,23 @@ namespace ZirconIosApp
             _walkJoystick.Frame = new CGRect(joyX, walkY, walkSize, walkSize);
             _runJoystick.Frame = new CGRect(joyX, runY, runSize, runSize);
 
-            // Bottom-right primary attack + helpers
-            float atkSize = 64F;
-            float atkCx = right - 56F;
-            float atkCy = bottom - 48F;
+            // Bottom-right cluster anchors: hug the corner more tightly while staying clear
+            // of the landscape notch (~30pt) and curved corner bevel.
+            float brRight = width - MathF.Max(8F, safeRight - 10F);
+            float brBottom = height - MathF.Max(8F, safeBottom * 0.45F);
+
+            // Bottom-right primary attack + right-edge helpers
+            float atkSize = 50F;
+            float atkCx = brRight - 46F;
+            float atkCy = brBottom - 36F;
             _attackButton.Frame = CenteredRect(atkCx, atkCy, atkSize);
-            _cycleTargetButton.Frame = CenteredRect(right - 92F, bottom - 82F, 34F);
-            _pickUpButton.Frame = CenteredRect(right - 18F, bottom - 20F, 36F);
+            _cycleTargetButton.Frame = CenteredRect(brRight - 13F, atkCy - 32F, 26F);
+            _pickUpButton.Frame = CenteredRect(brRight - 13F, brBottom - 13F, 26F);
 
             // Inner skill arc (技1..技4)
-            float[] innerAngles = { 176F, 209F, 242F, 275F };
-            float innerR = 88F;
-            float innerSize = 44F;
+            float[] innerAngles = { 174F, 206F, 238F, 272F };
+            float innerR = 66F;
+            float innerSize = 34F;
             for (int i = 0; i < 4; i++)
             {
                 double rad = innerAngles[i] * Math.PI / 180D;
@@ -260,9 +265,9 @@ namespace ZirconIosApp
             }
 
             // Outer skill arc (技5..技8)
-            float[] outerAngles = { 176F, 208F, 240F, 274F };
-            float outerR = 140F;
-            float outerSize = 42F;
+            float[] outerAngles = { 174F, 206F, 238F, 272F };
+            float outerR = 104F;
+            float outerSize = 32F;
             for (int i = 0; i < 4; i++)
             {
                 double rad = outerAngles[i] * Math.PI / 180D;
@@ -271,20 +276,14 @@ namespace ZirconIosApp
                 _skillButtons[i + 4].Frame = CenteredRect(cx, cy, outerSize);
             }
 
-            // 自动 / 骑马 vertical pair left of outer arc
-            float pairSize = 40F;
-            float pairX = atkCx - outerR - 53F;
-            _mountButton.Frame = new CGRect(pairX, atkCy - 91F, pairSize, pairSize);
-            _autoButton.Frame = new CGRect(pairX, atkCy - 137F, pairSize, pairSize);
-
-            // 2x3 circular function cluster left of 技5
-            float fnSize = 40F;
-            float fnGap = 8F;
+            // 2x3 circular function cluster tucked immediately left of 技5
+            float fnSize = 30F;
+            float fnGap = 5F;
             float skill5Left = (float)_skillButtons[4].Frame.X;
-            float fnCol2 = skill5Left - 8F - fnSize;
+            float fnCol2 = skill5Left - 6F - fnSize;
             float fnCol1 = fnCol2 - fnGap - fnSize;
             float fnCol0 = fnCol1 - fnGap - fnSize;
-            float fnRowBot = bottom - fnSize;
+            float fnRowBot = brBottom - fnSize;
             float fnRowTop = fnRowBot - fnGap - fnSize;
 
             _characterButton.Frame = new CGRect(fnCol0, fnRowTop, fnSize, fnSize);
@@ -293,6 +292,14 @@ namespace ZirconIosApp
             _chatButton.Frame = new CGRect(fnCol0, fnRowBot, fnSize, fnSize);
             _rankingButton.Frame = new CGRect(fnCol1, fnRowBot, fnSize, fnSize);
             _settingsButton.Frame = new CGRect(fnCol2, fnRowBot, fnSize, fnSize);
+
+            // 自动 / 骑马 vertical pair stacked cleanly above the rightmost column of the 2x3 cluster
+            float pairSize = 30F;
+            float pairGap = 5F;
+            float mountY = fnRowTop - pairGap - pairSize;
+            float autoY = mountY - pairGap - pairSize;
+            _mountButton.Frame = new CGRect(fnCol2, mountY, pairSize, pairSize);
+            _autoButton.Frame = new CGRect(fnCol2, autoY, pairSize, pairSize);
 
             // Compact bottom-center status bar between walk joystick and 2x3 cluster
             float statusLeft = joyX + walkSize + 14F;
@@ -577,13 +584,13 @@ namespace ZirconIosApp
 
             float fontSize = style switch
             {
-                ActionButtonStyle.PrimaryAttack => 22F,
-                ActionButtonStyle.Skill => 11.5F,
-                ActionButtonStyle.MiniHelper => 10F,
+                ActionButtonStyle.PrimaryAttack => 19F,
+                ActionButtonStyle.Skill => 10F,
+                ActionButtonStyle.MiniHelper => 8.5F,
                 ActionButtonStyle.RailTab => 11F,
                 ActionButtonStyle.RailToggle => 15F,
                 ActionButtonStyle.TopStrip => 11F,
-                _ => 11F,
+                _ => 9.5F,
             };
 
             _label = new UILabel
@@ -626,13 +633,13 @@ namespace ZirconIosApp
                         top = UIColor.FromRGBA(78, 56, 32, 235);
                         bottom = UIColor.FromRGBA(30, 22, 14, 240);
                         border = UIColor.FromRGBA(232, 184, 84, 248);
-                        borderWidth = 2.5F;
+                        borderWidth = 2F;
                         break;
                     case ActionButtonStyle.Skill:
                         top = UIColor.FromRGBA(56, 42, 26, 225);
                         bottom = UIColor.FromRGBA(24, 18, 12, 232);
                         border = UIColor.FromRGBA(224, 172, 72, 242);
-                        borderWidth = 2F;
+                        borderWidth = 1.5F;
                         break;
                     case ActionButtonStyle.AccentAuto:
                         top = UIColor.FromRGBA(34, 68, 76, 228);
