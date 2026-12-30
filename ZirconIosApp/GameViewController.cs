@@ -54,7 +54,7 @@ namespace ZirconIosApp
 
             _diagLabel = new UILabel
             {
-                Text = "[v-gp1] starting...",
+                Text = "[v-perf1] starting...",
                 TextColor = UIColor.FromRGB(180, 255, 180),
                 BackgroundColor = UIColor.FromRGBA(0, 0, 0, 175),
                 Font = UIFont.FromName("Menlo", 10F) ?? UIFont.SystemFontOfSize(10F),
@@ -256,9 +256,8 @@ namespace ZirconIosApp
             if (_surface == null || View == null)
                 return;
 
-            double scale = (double)UIScreen.MainScreen.NativeScale;
-            if (scale <= 0)
-                scale = 1D;
+            double nativeScale = (double)UIScreen.MainScreen.NativeScale;
+            double scale = IosLayoutMath.ComputeRenderScale(nativeScale);
 
             float width = (float)View.Bounds.Width;
             float height = (float)View.Bounds.Height;

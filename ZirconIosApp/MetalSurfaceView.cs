@@ -113,9 +113,8 @@ namespace ZirconIosApp
         {
             try
             {
-                double scale = (double)(Window?.Screen?.NativeScale ?? UIScreen.MainScreen.NativeScale);
-                if (scale <= 0D)
-                    scale = 1D;
+                double nativeScale = (double)(Window?.Screen?.NativeScale ?? UIScreen.MainScreen.NativeScale);
+                double scale = IosLayoutMath.ComputeRenderScale(nativeScale);
 
                 CGPoint loc = touch.LocationInView(this);
                 float pxX = (float)((double)loc.X * scale);
@@ -155,9 +154,8 @@ namespace ZirconIosApp
 
         private void UpdateDrawableSize()
         {
-            NFloat scale = Window?.Screen?.NativeScale ?? UIScreen.MainScreen.NativeScale;
-            if (scale <= 0)
-                scale = 1;
+            double nativeScale = (double)(Window?.Screen?.NativeScale ?? UIScreen.MainScreen.NativeScale);
+            NFloat scale = (NFloat)IosLayoutMath.ComputeRenderScale(nativeScale);
 
             MetalLayer.ContentsScale = scale;
             MetalLayer.Opaque = true;

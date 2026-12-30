@@ -50,7 +50,11 @@ namespace Shared.Rendering.SilkVulkan
         private const int LightHeight = 768;
         private const int PoisonSize = 6;
         private const uint MaxSpriteBatchInstances = 8192;
+#if IOS
+        private const ulong DynamicVertexBufferSize = 4 * 1024 * 1024;
+#else
         private const ulong DynamicVertexBufferSize = 16 * 1024 * 1024;
+#endif
         private const uint MaxTextureDescriptors = 8192;
         private const string KhrPortabilitySubsetExtensionName = "VK_KHR_portability_subset";
         private const string TextureVertexShaderFileName = "Texture.vert";

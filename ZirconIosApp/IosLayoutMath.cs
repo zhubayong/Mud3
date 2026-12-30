@@ -11,6 +11,21 @@ namespace ZirconIosApp
     {
         public const int BaseHeight = 768;
         public const int MinWidth = 1024;
+        /// <summary>
+        /// Caps the Metal drawable scale on high-DPI iPhones (e.g. 3x -> 1.5x,
+        /// cutting 2532x1170 to 1266x585 = 4x fewer pixels per frame) while
+        /// keeping Chinese UI text legible.
+        /// </summary>
+        public const double MaxRenderScale = 1.5D;
+
+        /// <summary>Returns the effective drawable/touch pixel scale.</summary>
+        public static double ComputeRenderScale(double nativeScale)
+        {
+            if (double.IsNaN(nativeScale) || double.IsInfinity(nativeScale) || nativeScale <= 0D)
+                return 1D;
+
+            return Math.Min(MaxRenderScale, nativeScale);
+        }
 
         /// <summary>
         /// Computes the logical canvas from the physical surface size and the bottom

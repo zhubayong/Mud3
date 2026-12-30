@@ -167,7 +167,11 @@ namespace Client.Scenes.Views
         public Floor FLayer;
         public Light LLayer;
 
+#if IOS
+        public bool ShadowPixelShaderEnabled { get; set; } = false;
+#else
         public bool ShadowPixelShaderEnabled { get; set; } = true;
+#endif
 
         public Cell[,] Cells;
         public int Width, Height;
@@ -2026,12 +2030,18 @@ namespace Client.Scenes.Views
                 if (user != null && (user.Dead || (user.Poison & PoisonType.Abyss) == PoisonType.Abyss))
                     return true;
 
+#if IOS
+                // Low-resource mode: skip the offscreen lightmap RT, tile light search,
+                // and LIGHTMAP full-screen composite on iOS.
+                return false;
+#else
                 Light lightLayer = map.LLayer;
 
                 if (map.MapInfo.Light == LightSetting.Light)
                     return false;
 
                 return lightLayer.BackColour.R < 255 || lightLayer.BackColour.G < 255 || lightLayer.BackColour.B < 255;
+#endif
             }
 
             private static int GetLightSignature()

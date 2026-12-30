@@ -1626,6 +1626,12 @@ namespace Shared.Rendering
                 Marshal.Copy(buffer, 0, textureLock.DataPointer, buffer.Length);
             }
 
+#if IOS
+            // Touch clients do not need CPU-side pixel buffers after GPU upload;
+            // releasing them halves managed RAM and cuts Gen2 GC pressure.
+            ImageData = null;
+#endif
+
             ImageValid = true;
             ExpireTime = MirLibrary.GetNow() + MirLibrary.GetCacheDuration();
             RenderingPipelineManager.RegisterTextureCache(this);
@@ -1681,6 +1687,10 @@ namespace Shared.Rendering
                 Marshal.Copy(buffer, 0, textureLock.DataPointer, buffer.Length);
             }
 
+#if IOS
+            ShadowData = null;
+#endif
+
             ShadowValid = true;
         }
         public void CreateOverlay(BinaryReader reader, Func<int, byte[]> payloadReader = null)
@@ -1734,6 +1744,10 @@ namespace Shared.Rendering
             {
                 Marshal.Copy(buffer, 0, textureLock.DataPointer, buffer.Length);
             }
+
+#if IOS
+            OverlayData = null;
+#endif
 
             OverlayValid = true;
         }

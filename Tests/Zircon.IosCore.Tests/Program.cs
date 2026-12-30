@@ -78,6 +78,12 @@ namespace Zircon.IosCore.Tests
 
             Size exactWidth = IosLayoutMath.ComputeGameSize(1024, 768, 0, new Size(1024, 768));
             CheckEqual("layout_1024_boundary", new Size(1024, 768), exactWidth);
+
+            CheckEqual("render_scale_3x_capped", 1.5D, IosLayoutMath.ComputeRenderScale(3D));
+            CheckEqual("render_scale_2x_capped", 1.5D, IosLayoutMath.ComputeRenderScale(2D));
+            CheckEqual("render_scale_1x_kept", 1D, IosLayoutMath.ComputeRenderScale(1D));
+            CheckEqual("render_scale_invalid_nan", 1D, IosLayoutMath.ComputeRenderScale(double.NaN));
+            CheckEqual("render_scale_invalid_neg", 1D, IosLayoutMath.ComputeRenderScale(-2D));
         }
 
         private static void PointsToPixelsTests()

@@ -38,6 +38,7 @@ namespace ZirconIosApp
         private static string _exitReason;
         private static string _lastStage = "init";
         private static volatile bool _paused;
+        private static int _trimPending;
         private static int _frameErrors;
         private static Thread _gameThread;
         private static int _sizeDirty;
@@ -200,7 +201,8 @@ namespace ZirconIosApp
 
         internal static void TrimMemory()
         {
-            IosLog.Write("memory pressure: trimming managed caches");
+            IosLog.Write("memory pressure: scheduling cache trim");
+            Interlocked.Exchange(ref _trimPending, 1);
             GC.Collect(2, GCCollectionMode.Optimized, false, true);
         }
 
@@ -334,8 +336,16 @@ namespace ZirconIosApp
                 Config.ExtendedLogin = true;
                 Config.VSync = true;
                 Config.LimitFPS = true;
-                Config.SmoothMove = true;
-                Config.CacheDuration = TimeSpan.FromMinutes(2);
+                // Low-resource, high-smoothness iOS profile: drop expensive shaders,
+                // weather/particles, outlines, smooth-move interpolation, and keep VRAM tight.
+                Config.SmoothMove = false;
+                Config.ColourGrading = false;
+                Config.DrawWeather = false;
+                Config.DrawParticles = false;
+                Config.ShowTargetOutline = false;
+                Config.ShowMagicBarFrames = false;
+                Config.ShadowOpacity = 0.2F;
+                Config.CacheDuration = TimeSpan.FromSeconds(30);
 
                 if (Config.GameSize.Width <= 0 || Config.GameSize.Height <= 0)
                     Config.GameSize = IosLayoutMath.ComputeGameSize(SurfaceWidth, SurfaceHeight, VulkanHost.BottomInset,
@@ -444,7 +454,24 @@ namespace ZirconIosApp
             FlushPendingSessionSave();
 
             if (_paused)
+            {
+                Thread.Sleep(50);
                 return;
+            }
+
+            if (Interlocked.Exchange(ref _trimPending, 0) != 0)
+            {
+                try
+                {
+                    RenderingPipelineManager.MemoryClear();
+                    GC.Collect(2, GCCollectionMode.Optimized, false, true);
+                    IosLog.Write("memory pressure: cleared texture cache");
+                }
+                catch (Exception e)
+                {
+                    IosLog.Write("memory trim failed: " + e.Message);
+                }
+            }
 
             try
             {
@@ -954,7 +981,7 @@ namespace ZirconIosApp
 
                 string mappedStr = _diagLastMapped.HasValue ? $"({_diagLastMapped.Value.X},{_diagLastMapped.Value.Y})" : "null";
                 string text =
-                    $"[v-gp1] scene={sceneSize.Width}x{sceneSize.Height} cli={clientSize.Width}x{clientSize.Height} bb={SurfaceWidth}x{SurfaceHeight} cr=({_diagLastContent.X},{_diagLastContent.Y},{_diagLastContent.Width}x{_diagLastContent.Height}) ns={_diagLastScale:F2}\n" +
+                    $"[v-perf1] scene={sceneSize.Width}x{sceneSize.Height} cli={clientSize.Width}x{clientSize.Height} bb={SurfaceWidth}x{SurfaceHeight} cr=({_diagLastContent.X},{_diagLastContent.Y},{_diagLastContent.Width}x{_diagLastContent.Height}) ns={_diagLastScale:F2}\n" +
                     $"{wbInfo}\n" +
                     $"T#{_diagTouchCount} a={_diagLastAction} px=({_diagLastPxX:F0},{_diagLastPxY:F0})->log={mappedStr} hit={_diagLastHit} foc={_diagLastFocus} clk=#{_diagClickCount}\n" +
                     $"ev={_diagLastEvent}";
