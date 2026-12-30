@@ -27,6 +27,7 @@ namespace ZirconIosApp
         private string _lastErrorText = string.Empty;
         private UITextField _keyboardField;
         private NSObject _keyboardObserver;
+        private NSObject _keyboardHideObserver;
         private NSObject _textObserver;
         private NFloat _keyboardHeight;
         private bool _started;
@@ -54,7 +55,7 @@ namespace ZirconIosApp
 
             _diagLabel = new UILabel
             {
-                Text = "[v-perf1] starting...",
+                Text = "[v-ui1] starting...",
                 TextColor = UIColor.FromRGB(180, 255, 180),
                 BackgroundColor = UIColor.FromRGBA(0, 0, 0, 175),
                 Font = UIFont.FromName("Menlo", 10F) ?? UIFont.SystemFontOfSize(10F),
@@ -166,6 +167,9 @@ namespace ZirconIosApp
             _keyboardObserver = NSNotificationCenter.DefaultCenter.AddObserver(
                 UIKeyboard.WillChangeFrameNotification,
                 OnKeyboardFrameChanged);
+            _keyboardHideObserver = NSNotificationCenter.DefaultCenter.AddObserver(
+                UIKeyboard.WillHideNotification,
+                OnKeyboardWillHide);
             _textObserver = NSNotificationCenter.DefaultCenter.AddObserver(
                 UITextField.TextFieldTextDidChangeNotification,
                 OnKeyboardTextChanged);
@@ -179,6 +183,8 @@ namespace ZirconIosApp
             IosHost.GameStarted += OnGameStarted;
             IosHost.HudVisibilityChanged += OnHudVisibilityChanged;
             IosHost.HudStatusChanged += OnHudStatusChanged;
+            IosHost.HudSkillLabelsChanged += OnHudSkillLabelsChanged;
+            IosHost.SkillPickerRequested += OnSkillPickerRequested;
             IosHost.DiagUpdated += OnDiagUpdated;
             IosHost.RuntimeErrorUpdated += OnRuntimeErrorUpdated;
             IosHost.ExitRequestedUi += OnExitRequested;
@@ -274,13 +280,13 @@ namespace ZirconIosApp
             int safeLeft = IosLayoutMath.PointsToPixels((double)insets.Left, scale);
             int safeRight = IosLayoutMath.PointsToPixels((double)insets.Right, scale);
             int safeBottom = IosLayoutMath.PointsToPixels((double)insets.Bottom, scale);
-            int keyboardPx = IosLayoutMath.PointsToPixels((double)_keyboardHeight, scale);
-            int bottomInset = IosLayoutMath.ComputeSafeBottomInset(safeBottom, keyboardPx);
 
+            // Keep logical canvas size anchored to the screen (never shrink it for the
+            // temporary soft keyboard — shrinking mutated Config.GameSize to 3104x768).
             Size logicalSize = IosLayoutMath.ComputeGameSize(
                 pixelWidth,
                 pixelHeight,
-                bottomInset,
+                safeBottom,
                 new Size(IosLayoutMath.MinWidth, IosLayoutMath.BaseHeight));
 
             IntPtr layer = _surface.MetalLayerHandle;
@@ -295,8 +301,14 @@ namespace ZirconIosApp
                 safeTop,
                 safeLeft,
                 safeRight,
-                bottomInset,
+                safeBottom,
                 logicalSize);
+        }
+
+        private void OnKeyboardWillHide(NSNotification notification)
+        {
+            _keyboardHeight = 0;
+            UpdateSurfaceMetrics();
         }
 
         private void OnKeyboardFrameChanged(NSNotification notification)
@@ -433,6 +445,50 @@ namespace ZirconIosApp
             UIApplication.SharedApplication.BeginInvokeOnMainThread(() =>
             {
                 _hud?.UpdateStatus(name, level, hp, hpMax, mp, mpMax);
+            });
+        }
+
+        private void OnHudSkillLabelsChanged(string[] labels)
+        {
+            UIApplication.SharedApplication.BeginInvokeOnMainThread(() =>
+            {
+                _hud?.UpdateSkillLabels(labels);
+            });
+        }
+
+        private void OnSkillPickerRequested(int slot, (int Index, string Name)[] candidates)
+        {
+            UIApplication.SharedApplication.BeginInvokeOnMainThread(() =>
+            {
+                if (PresentedViewController != null)
+                    return;
+
+                string message = (candidates == null || candidates.Length == 0)
+                    ? "当前未学到可绑定的主动技能"
+                    : "选择要绑定到此槽位的技能（之后可长按修改）";
+
+                UIAlertController sheet = UIAlertController.Create($"配置 技{slot}", message, UIAlertControllerStyle.ActionSheet);
+                if (candidates != null)
+                {
+                    foreach ((int index, string name) in candidates)
+                    {
+                        int capturedIndex = index;
+                        sheet.AddAction(UIAlertAction.Create(name, UIAlertActionStyle.Default, _ =>
+                            IosHost.BindHudSkill(slot, capturedIndex)));
+                    }
+                }
+
+                sheet.AddAction(UIAlertAction.Create("清除绑定", UIAlertActionStyle.Destructive, _ =>
+                    IosHost.BindHudSkill(slot, 0)));
+                sheet.AddAction(UIAlertAction.Create("取消", UIAlertActionStyle.Cancel, null));
+
+                if (sheet.PopoverPresentationController != null)
+                {
+                    sheet.PopoverPresentationController.SourceView = View;
+                    sheet.PopoverPresentationController.SourceRect = new CGRect(View.Bounds.MidX - 1, View.Bounds.MidY - 1, 2, 2);
+                }
+
+                PresentViewController(sheet, true, null);
             });
         }
 

@@ -70,7 +70,7 @@ namespace Client
                     if (backBuffer.Width <= 0)
                         return 1F;
 
-                    return Math.Max(1F, backBuffer.Width / (float)logical.Width);
+                    return Math.Max(0.25F, backBuffer.Width / (float)logical.Width);
                 }
                 catch
                 {

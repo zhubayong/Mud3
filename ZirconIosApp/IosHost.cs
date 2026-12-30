@@ -91,6 +91,9 @@ namespace ZirconIosApp
         private static int _slideSide;
         private static DateTime _lastHudStatusAt = DateTime.MinValue;
         private static int _lastLoggedMagicCount = -1;
+        private static int _pendingSkillPickerSlot;
+        private static (int Slot, int MagicIndex)? _pendingSkillBind;
+        private static DateTime _dKeyCooldown = DateTime.MinValue;
         private static volatile bool _autoAttack;
 
         private struct TouchInput
@@ -107,6 +110,8 @@ namespace ZirconIosApp
         internal static event Action GameStarted;
         internal static event Action<bool> HudVisibilityChanged;
         internal static event Action<string, int, int, int, int, int> HudStatusChanged;
+        internal static event Action<string[]> HudSkillLabelsChanged;
+        internal static event Action<int, (int Index, string Name)[]> SkillPickerRequested;
         internal static event Action<string> DiagUpdated;
         internal static event Action<string> RuntimeErrorUpdated;
         internal static event Action<string> ExitRequestedUi;
@@ -824,6 +829,20 @@ namespace ZirconIosApp
                 _spellQueue.Enqueue(slot);
         }
 
+        public static void RequestSkillPicker(int slot)
+        {
+            if (slot >= 1 && slot <= 4)
+                Interlocked.Exchange(ref _pendingSkillPickerSlot, slot);
+        }
+
+        public static void BindHudSkill(int slot, int magicInfoIndex)
+        {
+            if (slot < 1 || slot > 4)
+                return;
+
+            _pendingSkillBind = (slot, magicInfoIndex);
+        }
+
         public static void RequestOpen(int which)
         {
             _hudOpenRequest = which;
@@ -981,7 +1000,7 @@ namespace ZirconIosApp
 
                 string mappedStr = _diagLastMapped.HasValue ? $"({_diagLastMapped.Value.X},{_diagLastMapped.Value.Y})" : "null";
                 string text =
-                    $"[v-perf1] scene={sceneSize.Width}x{sceneSize.Height} cli={clientSize.Width}x{clientSize.Height} bb={SurfaceWidth}x{SurfaceHeight} cr=({_diagLastContent.X},{_diagLastContent.Y},{_diagLastContent.Width}x{_diagLastContent.Height}) ns={_diagLastScale:F2}\n" +
+                    $"[v-ui1] scene={sceneSize.Width}x{sceneSize.Height} cli={clientSize.Width}x{clientSize.Height} bb={SurfaceWidth}x{SurfaceHeight} cr=({_diagLastContent.X},{_diagLastContent.Y},{_diagLastContent.Width}x{_diagLastContent.Height}) ns={_diagLastScale:F2}\n" +
                     $"{wbInfo}\n" +
                     $"T#{_diagTouchCount} a={_diagLastAction} px=({_diagLastPxX:F0},{_diagLastPxY:F0})->log={mappedStr} hit={_diagLastHit} foc={_diagLastFocus} clk=#{_diagClickCount}\n" +
                     $"ev={_diagLastEvent}";
@@ -1157,7 +1176,8 @@ namespace ZirconIosApp
                 {
                     _hudMoveDirection = -1;
                     _hudMoveRun = false;
-                    DisplaySpellQueue();
+                    ProcessPendingSkillConfig(game);
+                DisplaySpellQueue();
                     _hudOpenRequest = 0;
                     return;
                 }
@@ -1195,6 +1215,7 @@ namespace ZirconIosApp
                                     EmitRuntimeError(err);
                                 }
                             }
+                            PushHudSkillLabels(me);
                         }
 
                         try
@@ -1217,6 +1238,7 @@ namespace ZirconIosApp
                     HandleOpenRequest(game, open);
                 }
 
+                ProcessPendingSkillConfig(game);
                 DisplaySpellQueue();
 
                 UserObject user = MapObject.User;
@@ -1278,7 +1300,47 @@ namespace ZirconIosApp
                 case 8 when game.ChatTextBox != null:
                     HandleChatRequest(game);
                     break;
+                case 9 when game.CompanionBox != null:
+                    game.CompanionBox.Visible = !game.CompanionBox.Visible;
+                    if (game.CompanionBox.Visible)
+                    {
+                        game.CompanionBox.BringToFront();
+                        game.CenterWindow(game.CompanionBox);
+                    }
+                    break;
+                case 10:
+                    SendDKeyMenu(game);
+                    break;
+                case 11 when game.MagicBox != null:
+                    game.MagicBox.Visible = !game.MagicBox.Visible;
+                    if (game.MagicBox.Visible)
+                    {
+                        if (MapObject.User?.Magics?.Count > 0 && game.MagicBox.Magics?.Count == 0)
+                            game.MagicBox.CreateTabs();
+                        game.MagicBox.BringToFront();
+                        game.CenterWindow(game.MagicBox);
+                    }
+                    break;
             }
+        }
+
+        private static void SendDKeyMenu(GameScene game)
+        {
+            if (game.Observer || CEnvir.Connection == null || CEnvir.Now < _dKeyCooldown)
+                return;
+
+            _dKeyCooldown = CEnvir.Now.AddMilliseconds(300);
+            if (game.NPCBox != null && game.NPCBox.Visible)
+            {
+                game.NPCBox.Visible = false;
+                return;
+            }
+
+            CEnvir.Enqueue(new C.Chat
+            {
+                Text = "@菜单",
+                LinkedItemIndexes = new List<int>(),
+            });
         }
 
         private static void HandleChatRequest(GameScene game)
@@ -1309,6 +1371,170 @@ namespace ZirconIosApp
             }
         }
 
+        private static void ProcessPendingSkillConfig(GameScene game)
+        {
+            if (_pendingSkillBind.HasValue)
+            {
+                (int slot, int magicInfoIndex) = _pendingSkillBind.Value;
+                _pendingSkillBind = null;
+                ApplySkillBind(game, slot, magicInfoIndex);
+            }
+
+            int pickSlot = Interlocked.Exchange(ref _pendingSkillPickerSlot, 0);
+            if (pickSlot >= 1 && pickSlot <= 4)
+                OpenSkillPicker(pickSlot);
+        }
+
+        private static void ApplySkillBind(GameScene game, int slot, int magicInfoIndex)
+        {
+            UserObject user = MapObject.User;
+            if (user == null || slot < 1 || slot > 4)
+                return;
+
+            SpellKey targetKey = (SpellKey)slot;
+            int spellSet = game?.MagicBarBox?.SpellSet ?? 1;
+
+            foreach (KeyValuePair<MagicInfo, ClientUserMagic> pair in user.Magics)
+            {
+                ClientUserMagic magic = pair.Value;
+                bool isTarget = magicInfoIndex > 0 && pair.Key.Index == magicInfoIndex;
+                SpellKey current = GetMagicSlotKey(magic, spellSet);
+
+                if (isTarget)
+                {
+                    if (current != targetKey)
+                    {
+                        SetMagicSlotKey(magic, spellSet, targetKey);
+                        EnqueueMagicKey(magic);
+                    }
+                }
+                else if (current == targetKey)
+                {
+                    SetMagicSlotKey(magic, spellSet, SpellKey.None);
+                    EnqueueMagicKey(magic);
+                }
+            }
+
+            try
+            {
+                game?.MagicBarBox?.UpdateIcons();
+                foreach (KeyValuePair<MagicInfo, MagicCell> cell in game?.MagicBox?.Magics ?? new Dictionary<MagicInfo, MagicCell>())
+                    cell.Value.Refresh();
+            }
+            catch { }
+
+            PushHudSkillLabels(user);
+            IosLog.Write($"skill bind slot={slot} set={spellSet} magicIdx={magicInfoIndex}");
+        }
+
+        private static void OpenSkillPicker(int slot)
+        {
+            UserObject user = MapObject.User;
+            List<(int Index, string Name)> list = new List<(int Index, string Name)>();
+
+            if (user?.Magics != null)
+            {
+                foreach (KeyValuePair<MagicInfo, ClientUserMagic> pair in user.Magics)
+                {
+                    MagicInfo info = pair.Key;
+                    if (info == null || info.Magic == MagicType.None)
+                        continue;
+                    if (info.School == MagicSchool.Passive)
+                        continue;
+                    if (info.Magic == MagicType.Swordsmanship || info.Magic == MagicType.SpiritSword ||
+                        info.Magic == MagicType.VineTreeDance || info.Magic == MagicType.WillowDance)
+                        continue;
+
+                    string name = string.IsNullOrEmpty(info.Name) ? info.Magic.ToString() : info.Name;
+                    list.Add((info.Index, name));
+                }
+            }
+
+            try
+            {
+                SkillPickerRequested?.Invoke(slot, list.ToArray());
+            }
+            catch (Exception e)
+            {
+                IosLog.Write("skill picker callback failed: " + e.Message);
+            }
+        }
+
+        private static void PushHudSkillLabels(UserObject user)
+        {
+            string[] labels = { "技1", "技2", "技3", "技4" };
+            int spellSet = GameScene.Game?.MagicBarBox?.SpellSet ?? 1;
+
+            if (user?.Magics != null)
+            {
+                for (int slot = 1; slot <= 4; slot++)
+                {
+                    SpellKey key = (SpellKey)slot;
+                    ClientUserMagic bound = FindMagicByKey(user, key, spellSet);
+                    if (bound?.Info != null && !string.IsNullOrEmpty(bound.Info.Name))
+                    {
+                        string name = bound.Info.Name.Trim();
+                        labels[slot - 1] = name.Length > 2 ? name.Substring(0, 2) : name;
+                    }
+                }
+            }
+
+            try
+            {
+                HudSkillLabelsChanged?.Invoke(labels);
+            }
+            catch { }
+        }
+
+        private static SpellKey GetMagicSlotKey(ClientUserMagic magic, int spellSet) => spellSet switch
+        {
+            2 => magic.Set2Key,
+            3 => magic.Set3Key,
+            4 => magic.Set4Key,
+            _ => magic.Set1Key,
+        };
+
+        private static void SetMagicSlotKey(ClientUserMagic magic, int spellSet, SpellKey key)
+        {
+            switch (spellSet)
+            {
+                case 2: magic.Set2Key = key; break;
+                case 3: magic.Set3Key = key; break;
+                case 4: magic.Set4Key = key; break;
+                default: magic.Set1Key = key; break;
+            }
+        }
+
+        private static void EnqueueMagicKey(ClientUserMagic magic)
+        {
+            CEnvir.Enqueue(new C.MagicKey
+            {
+                Magic = magic.Info.Magic,
+                Set1Key = magic.Set1Key,
+                Set2Key = magic.Set2Key,
+                Set3Key = magic.Set3Key,
+                Set4Key = magic.Set4Key,
+            });
+        }
+
+        private static ClientUserMagic FindMagicByKey(UserObject user, SpellKey key, int spellSet)
+        {
+            foreach (KeyValuePair<MagicInfo, ClientUserMagic> pair in user.Magics)
+            {
+                if (GetMagicSlotKey(pair.Value, spellSet) == key)
+                    return pair.Value;
+            }
+
+            foreach (KeyValuePair<MagicInfo, ClientUserMagic> pair in user.Magics)
+            {
+                ClientUserMagic magic = pair.Value;
+                if (magic.Set1Key == key || magic.Set2Key == key || magic.Set3Key == key || magic.Set4Key == key)
+                    return magic;
+            }
+
+            return null;
+        }
+
         private static bool TryCastHudSlot(GameScene game, int slot)
         {
             UserObject user = MapObject.User;
@@ -1316,25 +1542,22 @@ namespace ZirconIosApp
                 return false;
 
             SpellKey key = (SpellKey)slot;
-            foreach (KeyValuePair<MagicInfo, ClientUserMagic> pair in user.Magics)
+            int spellSet = game.MagicBarBox?.SpellSet ?? 1;
+            ClientUserMagic bound = FindMagicByKey(user, key, spellSet);
+            if (bound != null)
             {
-                ClientUserMagic magic = pair.Value;
-                if (magic.Set1Key == key || magic.Set2Key == key || magic.Set3Key == key || magic.Set4Key == key)
-                {
+                if (GetMagicSlotKey(bound, spellSet) == key)
                     game.UseMagic(key);
-                    return true;
-                }
+                else
+                    game.UseMagicByType(bound.Info.Magic);
+                return true;
             }
 
-            int index = 0;
-            foreach (KeyValuePair<MagicInfo, ClientUserMagic> pair in user.Magics)
+            // No skill bound to this slot yet: open the picker so tapping never feels dead.
+            if (slot >= 1 && slot <= 4)
             {
-                index++;
-                if (index != slot)
-                    continue;
-
-                game.UseMagicByType(pair.Key.Magic);
-                return true;
+                OpenSkillPicker(slot);
+                return false;
             }
 
             return false;

@@ -25,7 +25,7 @@ namespace Client.Controls
             // Measure the same pixel font used by the scaled label texture so
             // fractional-DPI hinting cannot clip an automatically sized label.
             float scale = rasterScaleOverride ?? (CEnvir.Target?.TextRasterScale ?? 1F);
-            if (scale > 1F)
+            if (scale > 0F && Math.Abs(scale - 1F) > 0.001F)
             {
                 using Font rasterFont = RenderingPipelineManager.CreatePixelFont(font, scale);
                 Size rasterSize = RenderingPipelineManager.MeasureText(displayText, rasterFont);
@@ -47,7 +47,7 @@ namespace Client.Controls
         {
             Size tempSize = RenderingPipelineManager.MeasureText(label.RenderText, label.Font, new Size(width, 2000), label.DrawFormat);
             float scale = CEnvir.Target?.TextRasterScale ?? 1F;
-            if (scale > 1F)
+            if (scale > 0F && Math.Abs(scale - 1F) > 0.001F)
             {
                 using Font rasterFont = RenderingPipelineManager.CreatePixelFont(label.Font, scale);
                 Size rasterSize = RenderingPipelineManager.MeasureText(label.RenderText, rasterFont,

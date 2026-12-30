@@ -16,8 +16,11 @@ namespace ZirconIosApp
         private readonly IosActionButtonView _attackButton;
         private readonly IosActionButtonView _inventoryButton;
         private readonly IosActionButtonView _characterButton;
+        private readonly IosActionButtonView _companionButton;
         private readonly IosActionButtonView _menuButton;
         private readonly IosActionButtonView _assistButton;
+        private readonly IosActionButtonView _magicButton;
+        private readonly IosActionButtonView _dMenuButton;
         private readonly IosActionButtonView _mapButton;
         private readonly IosActionButtonView _chatButton;
         private readonly IosActionButtonView _storeButton;
@@ -35,18 +38,21 @@ namespace ZirconIosApp
             _attackButton = new IosActionButtonView("攻", ToggleAutoAttack);
             _inventoryButton = new IosActionButtonView("包", () => IosHost.RequestOpen(1));
             _characterButton = new IosActionButtonView("人", () => IosHost.RequestOpen(2));
+            _companionButton = new IosActionButtonView("宠", () => IosHost.RequestOpen(9));
             _menuButton = new IosActionButtonView("≡", () => IosHost.RequestOpen(3));
             _assistButton = new IosActionButtonView("辅", () => IosHost.RequestOpen(4));
+            _magicButton = new IosActionButtonView("技", () => IosHost.RequestOpen(11));
+            _dMenuButton = new IosActionButtonView("D", () => IosHost.RequestOpen(10));
             _mapButton = new IosActionButtonView("图", () => IosHost.RequestOpen(5));
             _storeButton = new IosActionButtonView("商", () => IosHost.RequestOpen(6));
             _chatButton = new IosActionButtonView("聊", () => IosHost.RequestOpen(8));
 
             _skillButtons = new[]
             {
-                new IosActionButtonView("技1", () => IosHost.RequestSpell(1)),
-                new IosActionButtonView("技2", () => IosHost.RequestSpell(2)),
-                new IosActionButtonView("技3", () => IosHost.RequestSpell(3)),
-                new IosActionButtonView("技4", () => IosHost.RequestSpell(4)),
+                CreateSkillButton("技1", 1),
+                CreateSkillButton("技2", 2),
+                CreateSkillButton("技3", 3),
+                CreateSkillButton("技4", 4),
             };
 
             _status = new IosStatusBarView();
@@ -56,13 +62,44 @@ namespace ZirconIosApp
             AddSubview(_attackButton);
             AddSubview(_inventoryButton);
             AddSubview(_characterButton);
+            AddSubview(_companionButton);
             AddSubview(_menuButton);
             AddSubview(_assistButton);
+            AddSubview(_magicButton);
+            AddSubview(_dMenuButton);
             AddSubview(_mapButton);
             AddSubview(_chatButton);
             AddSubview(_storeButton);
             foreach (IosActionButtonView skill in _skillButtons)
                 AddSubview(skill);
+        }
+
+        private static IosActionButtonView CreateSkillButton(string title, int slot)
+        {
+            IosActionButtonView button = new IosActionButtonView(title, () => IosHost.RequestSpell(slot));
+            UILongPressGestureRecognizer longPress = new UILongPressGestureRecognizer(gr =>
+            {
+                if (gr.State != UIGestureRecognizerState.Began)
+                    return;
+
+                button.SuppressNextTap();
+                IosHost.RequestSkillPicker(slot);
+            })
+            {
+                MinimumPressDuration = 0.45D,
+                CancelsTouchesInView = false,
+            };
+            button.AddGestureRecognizer(longPress);
+            return button;
+        }
+
+        public void UpdateSkillLabels(string[] labels)
+        {
+            if (labels == null)
+                return;
+
+            for (int i = 0; i < _skillButtons.Length && i < labels.Length; i++)
+                _skillButtons[i].SetTitle(labels[i]);
         }
 
         public void UpdateStatus(string name, int level, int hp, int hpMax, int mp, int mpMax)
@@ -82,28 +119,29 @@ namespace ZirconIosApp
 
             float width = (float)Bounds.Width;
             float height = (float)Bounds.Height;
+            float safeTop = (float)SafeAreaInsets.Top;
             float safeLeft = (float)SafeAreaInsets.Left;
             float safeRight = (float)SafeAreaInsets.Right;
             float safeBottom = (float)SafeAreaInsets.Bottom;
 
-            float joystickSize = 164F;
+            float joystickSize = 156F;
             _joystick.Frame = new CGRect(
-                safeLeft + 18F,
-                height - safeBottom - 18F - joystickSize,
+                safeLeft + 16F,
+                height - safeBottom - 14F - joystickSize,
                 joystickSize,
                 joystickSize);
 
             float statusWidth = Math.Min(240F, Math.Max(160F, width - 2F * (joystickSize + 36F)));
             _status.Frame = new CGRect(
                 (width - statusWidth) / 2F,
-                height - safeBottom - 46F,
+                height - safeBottom - 44F,
                 statusWidth,
-                40F);
+                38F);
 
-            float actionSize = 58F;
+            float actionSize = 54F;
             float gap = 8F;
-            float right = width - safeRight - 14F;
-            float bottom = height - safeBottom - 14F;
+            float right = width - safeRight - 12F;
+            float bottom = height - safeBottom - 12F;
 
             _skillButtons[3].Frame = new CGRect(right - actionSize, bottom - actionSize, actionSize, actionSize);
             _skillButtons[2].Frame = new CGRect(right - 2F * actionSize - gap, bottom - actionSize, actionSize, actionSize);
@@ -113,13 +151,25 @@ namespace ZirconIosApp
             _attackButton.Frame = new CGRect(right - actionSize, bottom - 3F * actionSize - 2F * gap, actionSize, actionSize);
             _inventoryButton.Frame = new CGRect(right - 2F * actionSize - gap, bottom - 3F * actionSize - 2F * gap, actionSize, actionSize);
 
-            _characterButton.Frame = new CGRect(right - 44F, bottom - 4F * actionSize - 4F * gap - 40F, 44F, 44F);
-            _menuButton.Frame = new CGRect(right - 44F, bottom - 5F * actionSize - 5F * gap - 34F, 44F, 44F);
-            _storeButton.Frame = new CGRect(right - 44F, bottom - 6F * actionSize - 6F * gap - 28F, 44F, 44F);
-            _mapButton.Frame = new CGRect(right - 44F, bottom - 7F * actionSize - 7F * gap - 22F, 44F, 44F);
+            // Horizontal shortcut strip at the top edge, kept clear of the MiniMap corner.
+            float miniSize = 38F;
+            float miniGap = 6F;
+            float topY = safeTop + 6F;
+            float stripRight = Math.Max(safeLeft + 260F, right - 122F);
+            IosActionButtonView[] topStrip = { _characterButton, _companionButton, _storeButton, _dMenuButton, _mapButton, _menuButton };
+            for (int i = 0; i < topStrip.Length; i++)
+            {
+                float x = stripRight - (topStrip.Length - i) * miniSize - (topStrip.Length - 1 - i) * miniGap;
+                topStrip[i].Frame = new CGRect(x, topY, miniSize, miniSize);
+            }
 
-            _chatButton.Frame = new CGRect(safeLeft + 18F, height - safeBottom - joystickSize - 62F, 46F, 46F);
-            _assistButton.Frame = new CGRect(safeLeft + 18F, height - safeBottom - joystickSize - 116F, 46F, 46F);
+            // Left column above the joystick.
+            float leftBtn = 42F;
+            float leftX = safeLeft + 16F;
+            float chatY = height - safeBottom - joystickSize - 14F - leftBtn - 8F;
+            _chatButton.Frame = new CGRect(leftX, chatY, leftBtn, leftBtn);
+            _assistButton.Frame = new CGRect(leftX, chatY - leftBtn - 8F, leftBtn, leftBtn);
+            _magicButton.Frame = new CGRect(leftX, chatY - 2F * (leftBtn + 8F), leftBtn, leftBtn);
         }
 
         public override bool PointInside(CGPoint point, UIEvent uievent)
@@ -129,8 +179,11 @@ namespace ZirconIosApp
                 _attackButton.Frame.Contains(point) ||
                 _inventoryButton.Frame.Contains(point) ||
                 _characterButton.Frame.Contains(point) ||
+                _companionButton.Frame.Contains(point) ||
                 _menuButton.Frame.Contains(point) ||
                 _assistButton.Frame.Contains(point) ||
+                _magicButton.Frame.Contains(point) ||
+                _dMenuButton.Frame.Contains(point) ||
                 _mapButton.Frame.Contains(point) ||
                 _chatButton.Frame.Contains(point) ||
                 _storeButton.Frame.Contains(point))
@@ -320,13 +373,14 @@ namespace ZirconIosApp
     {
         private readonly UILabel _label;
         private readonly Action _onActivated;
+        private bool _suppressNextTap;
 
         public IosActionButtonView(string title, Action onActivated)
             : base(CGRect.Empty)
         {
             _onActivated = onActivated;
             BackgroundColor = UIColor.FromRGBA(46, 36, 26, 170);
-            Layer.CornerRadius = 29F;
+            Layer.CornerRadius = 27F;
             Layer.BorderWidth = 1.5F;
             Layer.BorderColor = UIColor.FromRGBA(210, 175, 100, 215).CGColor;
             UserInteractionEnabled = true;
@@ -335,22 +389,40 @@ namespace ZirconIosApp
             {
                 Text = title ?? string.Empty,
                 TextColor = UIColor.FromRGBA(242, 228, 192, 255),
-                Font = UIFont.BoldSystemFontOfSize(15F),
+                Font = UIFont.BoldSystemFontOfSize(14F),
                 TextAlignment = UITextAlignment.Center,
+                AdjustsFontSizeToFitWidth = true,
+                MinimumScaleFactor = 0.65F,
                 UserInteractionEnabled = false,
             };
             AddSubview(_label);
         }
 
+        public void SetTitle(string title)
+        {
+            _label.Text = title ?? string.Empty;
+        }
+
+        public void SuppressNextTap()
+        {
+            _suppressNextTap = true;
+        }
+
         public override void LayoutSubviews()
         {
             base.LayoutSubviews();
-            _label.Frame = Bounds;
+            Layer.CornerRadius = MathF.Min((float)Bounds.Width, (float)Bounds.Height) / 2F;
+            _label.Frame = Bounds.Inset(2, 2);
         }
 
         public override void TouchesEnded(NSSet touches, UIEvent evt)
         {
             base.TouchesEnded(touches, evt);
+            if (_suppressNextTap)
+            {
+                _suppressNextTap = false;
+                return;
+            }
             try
             {
                 _onActivated?.Invoke();
@@ -359,6 +431,12 @@ namespace ZirconIosApp
             {
                 IosLog.Exception("HUD action failed", e);
             }
+        }
+
+        public override void TouchesCancelled(NSSet touches, UIEvent evt)
+        {
+            base.TouchesCancelled(touches, evt);
+            _suppressNextTap = false;
         }
 
         public void SetActive(bool active)
