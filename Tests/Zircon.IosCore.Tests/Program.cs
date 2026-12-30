@@ -25,6 +25,7 @@ namespace Zircon.IosCore.Tests
             UrlHelperTests();
             HostBridgeTests();
             LibrarySmokeTests();
+            TestAudioMath();
 
             Console.WriteLine("TOTAL=" + _total + " PASS=" + _pass + " FAIL=" + _fail);
             return _fail == 0 ? 0 : 1;
@@ -291,6 +292,47 @@ namespace Zircon.IosCore.Tests
             string traditional = Library.Localization.ChineseTextConverter.ToTraditional("服务器");
             Check("library_chinese_converter_smoke", !string.IsNullOrEmpty(traditional));
             Check("library_config_reader_smoke", ConfigReader.ConfigObjects != null);
+        }
+
+        private static void TestAudioMath()
+        {
+            CheckEqual("audio_gain_muted", 0F, IosAudioMath.CentibelsToIosGain(-10000));
+            CheckEqual("audio_gain_below_muted", 0F, IosAudioMath.CentibelsToIosGain(-15000));
+            CheckEqual("audio_gain_full", 1F, IosAudioMath.CentibelsToIosGain(0));
+            CheckEqual("audio_gain_above_full", 1F, IosAudioMath.CentibelsToIosGain(100));
+            float gain25 = IosAudioMath.CentibelsToIosGain(-1204);
+            Check("audio_gain_25_range", gain25 > 0.35F && gain25 < 0.42F);
+
+            CheckEqual("audio_norm_windows", "Sound/M140-1.wav", IosAudioMath.NormalizeRelativeSoundPath(@".\Sound\M140-1.wav"));
+            CheckEqual("audio_norm_null", null, IosAudioMath.NormalizeRelativeSoundPath(null));
+            CheckEqual("audio_norm_empty", null, IosAudioMath.NormalizeRelativeSoundPath("   "));
+            CheckEqual("audio_extract_name", "M140-1.wav", IosAudioMath.ExtractSoundFileName(@".\Sound\M140-1.wav"));
+
+            Dictionary<string, string> index = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["m140-1.wav"] = "/app/Sound/m140-1.wav",
+                ["opening.m4a"] = "/app/Sound/Opening.m4a",
+                ["103.wav"] = "/app/Sound/103.wav",
+            };
+            string exactDirect = Path.Combine("/app", "Sound", "103.wav");
+            CheckEqual("audio_resolve_exact", exactDirect,
+                IosAudioMath.ResolveSoundFile(@".\Sound\103.wav", "/app", index, p => p == exactDirect));
+            CheckEqual("audio_resolve_case_insensitive", "/app/Sound/m140-1.wav",
+                IosAudioMath.ResolveSoundFile(@".\Sound\M140-1.wav", "/app", index, _ => false));
+            CheckEqual("audio_resolve_ext_fallback", "/app/Sound/Opening.m4a",
+                IosAudioMath.ResolveSoundFile(@".\Sound\Opening.wav", "/app", index, _ => false));
+            CheckEqual("audio_resolve_missing", null,
+                IosAudioMath.ResolveSoundFile(@".\Sound\Missing.wav", "/app", index, _ => false));
+
+            CheckEqual("audio_overlap_0", 1, IosAudioMath.ComputeMaxOverlap(0));
+            CheckEqual("audio_overlap_2", 2, IosAudioMath.ComputeMaxOverlap(2));
+            CheckEqual("audio_overlap_5", 3, IosAudioMath.ComputeMaxOverlap(5));
+            CheckEqual("audio_overlap_99", 3, IosAudioMath.ComputeMaxOverlap(99));
+
+            CheckEqual("audio_throttle_first", false, IosAudioMath.ShouldThrottleSfx(0, 100));
+            CheckEqual("audio_throttle_20ms", true, IosAudioMath.ShouldThrottleSfx(100, 120));
+            CheckEqual("audio_throttle_40ms", false, IosAudioMath.ShouldThrottleSfx(100, 140));
+            CheckEqual("audio_throttle_100ms", false, IosAudioMath.ShouldThrottleSfx(100, 200));
         }
     }
 }

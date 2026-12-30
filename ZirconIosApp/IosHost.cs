@@ -177,6 +177,7 @@ namespace ZirconIosApp
                 return;
 
             _paused = paused;
+            IosAudioSession.SetPaused(paused);
             IosLog.Write("lifecycle: render paused=" + paused);
             VulkanHost.WriteLog("render paused=" + paused);
         }
@@ -445,6 +446,8 @@ namespace ZirconIosApp
                 _lastStage = "MessageLoop";
                 RenderingPipelineManager.RunMessageLoop(CEnvir.Target, FrameAction);
 
+                try { DXSoundManager.Unload(); } catch { }
+
                 PersistSession("game loop exited");
                 RequestExit(global::System.Windows.Forms.Application.ExitReason);
             }
@@ -481,6 +484,7 @@ namespace ZirconIosApp
             {
                 try
                 {
+                    DXSoundManager.TrimIosSoundCache();
                     RenderingPipelineManager.MemoryClear();
                     GC.Collect(2, GCCollectionMode.Optimized, false, true);
                     IosLog.Write("memory pressure: cleared texture cache");
@@ -1099,7 +1103,7 @@ namespace ZirconIosApp
 
                 string mappedStr = _diagLastMapped.HasValue ? $"({_diagLastMapped.Value.X},{_diagLastMapped.Value.Y})" : "null";
                 string text =
-                    $"[v-hud3] scene={sceneSize.Width}x{sceneSize.Height} cli={clientSize.Width}x{clientSize.Height} bb={SurfaceWidth}x{SurfaceHeight} cr=({_diagLastContent.X},{_diagLastContent.Y},{_diagLastContent.Width}x{_diagLastContent.Height}) ns={_diagLastScale:F2}\n" +
+                    $"[v-snd1] scene={sceneSize.Width}x{sceneSize.Height} cli={clientSize.Width}x{clientSize.Height} bb={SurfaceWidth}x{SurfaceHeight} cr=({_diagLastContent.X},{_diagLastContent.Y},{_diagLastContent.Width}x{_diagLastContent.Height}) ns={_diagLastScale:F2}\n" +
                     $"{wbInfo}\n" +
                     $"T#{_diagTouchCount} a={_diagLastAction} px=({_diagLastPxX:F0},{_diagLastPxY:F0})->log={mappedStr} hit={_diagLastHit} foc={_diagLastFocus} clk=#{_diagClickCount}\n" +
                     $"ev={_diagLastEvent}";

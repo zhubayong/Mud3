@@ -12,6 +12,7 @@
 
   <ItemGroup>
     <Compile Include="Program.cs" />
+    <Compile Include="..\..\ZirconIosApp\IosAudioMath.cs" Link="Linked\IosAudioMath.cs" />
     <Compile Include="..\..\ZirconIosApp\IosLayoutMath.cs" Link="Linked\IosLayoutMath.cs" />
     <Compile Include="..\..\ZirconIosApp\IosUpdateUrlHelper.cs" Link="Linked\IosUpdateUrlHelper.cs" />
     <Compile Include="..\..\Client\Envir\MobileHostBridge.cs" Link="Linked\MobileHostBridge.cs" />

@@ -1066,8 +1066,8 @@ namespace Client.Envir
         public static void Create()
         {
 #if IOS
-            // iOS currently uses the silent DXSound implementation. AVAudioEngine can be
-            // initialized here once real audio playback is scheduled for a later phase.
+            ZirconIosApp.IosAudioSession.EnsureActive();
+            DXSound.ResetSoundDirectoryIndex();
             Error = false;
             AdjustVolume();
 #else
@@ -1185,6 +1185,23 @@ namespace Client.Envir
             }
 #endif
         }
+
+#if IOS
+        internal static void PauseForIosLifecycle()
+        {
+            DXSound.PauseAllForLifecycle();
+        }
+
+        internal static void ResumeForIosLifecycle()
+        {
+            DXSound.ResumeAllForLifecycle();
+        }
+
+        internal static void TrimIosSoundCache()
+        {
+            DXSound.TrimIdleSounds();
+        }
+#endif
     }
 
     public enum SoundType
