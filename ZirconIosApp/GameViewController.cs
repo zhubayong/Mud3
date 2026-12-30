@@ -485,7 +485,7 @@ namespace ZirconIosApp
                 if (sheet.PopoverPresentationController != null)
                 {
                     sheet.PopoverPresentationController.SourceView = View;
-                    sheet.PopoverPresentationController.SourceRect = new CGRect(View.Bounds.MidX - 1, View.Bounds.MidY - 1, 2, 2);
+                    sheet.PopoverPresentationController.SourceRect = new CGRect(View.Bounds.GetMidX() - 1, View.Bounds.GetMidY() - 1, 2, 2);
                 }
 
                 PresentViewController(sheet, true, null);

@@ -1176,8 +1176,9 @@ namespace ZirconIosApp
                 {
                     _hudMoveDirection = -1;
                     _hudMoveRun = false;
-                    ProcessPendingSkillConfig(game);
-                DisplaySpellQueue();
+                    _pendingSkillPickerSlot = 0;
+                    _pendingSkillBind = null;
+                    DisplaySpellQueue();
                     _hudOpenRequest = 0;
                     return;
                 }
