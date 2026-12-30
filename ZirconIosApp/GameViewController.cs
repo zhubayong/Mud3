@@ -26,6 +26,8 @@ namespace ZirconIosApp
         private UIButton _copyErrorButton;
         private string _lastErrorText = string.Empty;
         private UITextField _keyboardField;
+        private KeyboardAccessoryBar _keyboardBar;
+        private bool _kbIsPassword;
         private NSObject _keyboardObserver;
         private NSObject _keyboardHideObserver;
         private NSObject _textObserver;
@@ -55,7 +57,7 @@ namespace ZirconIosApp
 
             _diagLabel = new UILabel
             {
-                Text = "[v-ui1] starting...",
+                Text = "[v-kb1] starting...",
                 TextColor = UIColor.FromRGB(180, 255, 180),
                 BackgroundColor = UIColor.FromRGBA(0, 0, 0, 175),
                 Font = UIFont.FromName("Menlo", 10F) ?? UIFont.SystemFontOfSize(10F),
@@ -145,6 +147,21 @@ namespace ZirconIosApp
             _overlay.AddSubview(_copyErrorButton);
             View.AddSubview(_overlay);
 
+            _keyboardBar = new KeyboardAccessoryBar(
+                onClear: () =>
+                {
+                    if (_keyboardField == null)
+                        return;
+                    _keyboardField.Text = string.Empty;
+                    IosHost.OnSoftKeyboardText(string.Empty);
+                    UpdateKeyboardPreview();
+                },
+                onDone: () =>
+                {
+                    IosHost.OnSoftKeyboardReturn();
+                    ApplyKeyboardRequest(false, string.Empty, false, string.Empty);
+                });
+
             _keyboardField = new UITextField
             {
                 // UIKit refuses to make a hidden or off-screen view first responder,
@@ -155,11 +172,17 @@ namespace ZirconIosApp
                 TextColor = UIColor.Clear,
                 BackgroundColor = UIColor.Clear,
                 UserInteractionEnabled = true,
+                AutocorrectionType = UITextAutocorrectionType.No,
+                AutocapitalizationType = UITextAutocapitalizationType.None,
+                SpellCheckingType = UITextSpellCheckingType.No,
+                ReturnKeyType = UIReturnKeyType.Done,
+                InputAccessoryView = _keyboardBar,
                 Text = string.Empty,
             };
             _keyboardField.ShouldReturn = field =>
             {
                 IosHost.OnSoftKeyboardReturn();
+                ApplyKeyboardRequest(false, string.Empty, false, string.Empty);
                 return true;
             };
             View.AddSubview(_keyboardField);
@@ -174,9 +197,9 @@ namespace ZirconIosApp
                 UITextField.TextFieldTextDidChangeNotification,
                 OnKeyboardTextChanged);
 
-            IosHost.KeyboardRequested = (show, text) =>
+            IosHost.KeyboardRequested = (show, text, isPassword, hint) =>
                 UIApplication.SharedApplication.BeginInvokeOnMainThread(() =>
-                    ApplyKeyboardRequest(show, text));
+                    ApplyKeyboardRequest(show, text, isPassword, hint));
 
             IosHost.StatusChanged += OnStatusChanged;
             IosHost.ProgressChanged += OnProgressChanged;
@@ -329,7 +352,9 @@ namespace ZirconIosApp
         {
             try
             {
-                IosHost.OnSoftKeyboardText(_keyboardField?.Text ?? string.Empty);
+                string current = _keyboardField?.Text ?? string.Empty;
+                IosHost.OnSoftKeyboardText(current);
+                UpdateKeyboardPreview();
             }
             catch (Exception e)
             {
@@ -337,16 +362,26 @@ namespace ZirconIosApp
             }
         }
 
-        private void ApplyKeyboardRequest(bool show, string text)
+        private void UpdateKeyboardPreview()
+        {
+            _keyboardBar?.SetText(_keyboardField?.Text ?? string.Empty, _kbIsPassword);
+        }
+
+        private void ApplyKeyboardRequest(bool show, string text, bool isPassword, string hint)
         {
             if (_keyboardField == null)
                 return;
 
             if (show)
             {
+                _kbIsPassword = isPassword;
+                _keyboardField.SecureTextEntry = isPassword;
+                _keyboardBar?.SetHint(string.IsNullOrEmpty(hint) ? "输入" : hint);
+
                 if ((_keyboardField.Text ?? string.Empty) != (text ?? string.Empty))
                     _keyboardField.Text = text ?? string.Empty;
 
+                UpdateKeyboardPreview();
                 _keyboardField.Hidden = false;
                 _keyboardField.Alpha = 0.01F;
                 View.BringSubviewToFront(_keyboardField);
@@ -555,6 +590,117 @@ namespace ZirconIosApp
         internal void TrimMemory()
         {
             IosHost.TrimMemory();
+        }
+
+        /// <summary>
+        /// Live preview + Clear/Done toolbar docked directly above the iOS keyboard so
+        /// users never type blind when the landscape keyboard covers bottom inputs.
+        /// </summary>
+        private sealed class KeyboardAccessoryBar : UIView
+        {
+            private readonly UILabel _hintLabel;
+            private readonly UIView _box;
+            private readonly UILabel _previewLabel;
+            private readonly UIButton _clearButton;
+            private readonly UIButton _doneButton;
+
+            public KeyboardAccessoryBar(Action onClear, Action onDone)
+                : base(new CGRect(0, 0, 480, 46))
+            {
+                AutoresizingMask = UIViewAutoresizing.FlexibleWidth;
+                BackgroundColor = UIColor.FromRGBA(24, 24, 28, 245);
+
+                _hintLabel = new UILabel
+                {
+                    Text = "输入",
+                    TextColor = UIColor.FromRGB(235, 205, 130),
+                    Font = UIFont.BoldSystemFontOfSize(13F),
+                    TextAlignment = UITextAlignment.Center,
+                };
+
+                _box = new UIView
+                {
+                    BackgroundColor = UIColor.FromRGBA(10, 10, 14, 235),
+                };
+                _box.Layer.CornerRadius = 6F;
+                _box.Layer.BorderWidth = 1F;
+                _box.Layer.BorderColor = UIColor.FromRGBA(200, 170, 100, 160).CGColor;
+
+                _previewLabel = new UILabel
+                {
+                    Text = "在此输入内容...",
+                    TextColor = UIColor.FromRGBA(180, 180, 190, 170),
+                    Font = UIFont.SystemFontOfSize(15F),
+                    LineBreakMode = UILineBreakMode.HeadTruncation,
+                };
+                _box.AddSubview(_previewLabel);
+
+                _clearButton = UIButton.FromType(UIButtonType.System);
+                _clearButton.SetTitle("清空", UIControlState.Normal);
+                _clearButton.SetTitleColor(UIColor.FromRGB(235, 235, 240), UIControlState.Normal);
+                _clearButton.BackgroundColor = UIColor.FromRGBA(70, 70, 78, 230);
+                _clearButton.Layer.CornerRadius = 6F;
+                _clearButton.TitleLabel.Font = UIFont.SystemFontOfSize(14F);
+                _clearButton.TouchUpInside += (s, e) => onClear?.Invoke();
+
+                _doneButton = UIButton.FromType(UIButtonType.System);
+                _doneButton.SetTitle("完成", UIControlState.Normal);
+                _doneButton.SetTitleColor(UIColor.White, UIControlState.Normal);
+                _doneButton.BackgroundColor = UIColor.FromRGB(46, 125, 246);
+                _doneButton.Layer.CornerRadius = 6F;
+                _doneButton.TitleLabel.Font = UIFont.BoldSystemFontOfSize(14F);
+                _doneButton.TouchUpInside += (s, e) => onDone?.Invoke();
+
+                AddSubview(_hintLabel);
+                AddSubview(_box);
+                AddSubview(_clearButton);
+                AddSubview(_doneButton);
+            }
+
+            public void SetHint(string hint)
+            {
+                _hintLabel.Text = string.IsNullOrEmpty(hint) ? "输入" : hint;
+            }
+
+            public void SetText(string text, bool isPassword)
+            {
+                if (string.IsNullOrEmpty(text))
+                {
+                    _previewLabel.Text = isPassword ? "请输入密码..." : "在此输入内容...";
+                    _previewLabel.TextColor = UIColor.FromRGBA(175, 175, 185, 160);
+                    return;
+                }
+
+                _previewLabel.Text = isPassword ? new string('•', text.Length) : text;
+                _previewLabel.TextColor = UIColor.White;
+            }
+
+            public override void LayoutSubviews()
+            {
+                base.LayoutSubviews();
+
+                UIEdgeInsets safe = SafeAreaInsets;
+                NFloat left = safe.Left + 8;
+                NFloat right = safe.Right + 8;
+                NFloat w = Bounds.Width;
+                NFloat h = Bounds.Height;
+                NFloat innerY = 6;
+                NFloat innerH = (NFloat)Math.Max(28D, (double)(h - 12));
+
+                NFloat hintW = 44;
+                NFloat clearW = 54;
+                NFloat doneW = 64;
+                NFloat gap = 8;
+
+                _hintLabel.Frame = new CGRect(left, innerY, hintW, innerH);
+                _doneButton.Frame = new CGRect(w - right - doneW, innerY, doneW, innerH);
+                _clearButton.Frame = new CGRect(w - right - doneW - gap - clearW, innerY, clearW, innerH);
+
+                NFloat boxX = left + hintW + gap;
+                NFloat boxW = (NFloat)Math.Max(60D, (double)(_clearButton.Frame.X - gap - boxX));
+                _box.Frame = new CGRect(boxX, innerY, boxW, innerH);
+                _previewLabel.Frame = new CGRect(10, 0, (NFloat)Math.Max(20D, (double)(boxW - 20)), innerH);
+            }
         }
     }
 }

@@ -54,6 +54,9 @@ namespace ZirconIosApp
 
         private static DXTextBox _inputActive;
         private static DXTextBox _lastInput;
+        private static DXScene _lastKeyboardScene;
+        private static bool _keyboardIsPassword;
+        private static string _keyboardHint = "输入";
         private static bool _userWantsKeyboard;
         private static bool _keyboardPendingShow;
         private static string _keyboardPendingText = string.Empty;
@@ -103,7 +106,7 @@ namespace ZirconIosApp
             public int Y;
         }
 
-        internal static Action<bool, string> KeyboardRequested;
+        internal static Action<bool, string, bool, string> KeyboardRequested;
 
         internal static event Action<string> StatusChanged;
         internal static event Action<long, long, int, int, double> ProgressChanged;
@@ -805,7 +808,23 @@ namespace ZirconIosApp
 
         internal static void OnSoftKeyboardReturn()
         {
-            IosLog.Write("soft keyboard return");
+            IosLog.Write("soft keyboard return -> dismiss");
+            DismissKeyboard();
+        }
+
+        internal static void DismissKeyboard()
+        {
+            _userWantsKeyboard = false;
+            _keyboardPendingShow = false;
+            _keyboardPendingAt = DateTime.MinValue;
+            try
+            {
+                KeyboardRequested?.Invoke(false, string.Empty, false, string.Empty);
+            }
+            catch (Exception e)
+            {
+                IosLog.Exception("keyboard dismiss failed", e);
+            }
         }
 
         internal static void EnqueueTouch(int action, int x, int y)
@@ -875,6 +894,12 @@ namespace ZirconIosApp
         private static void RequestKeyboard(DXTextBox box)
         {
             _inputActive = box;
+            _lastInput = box;
+            _lastKeyboardScene = DXControl.ActiveScene;
+            _keyboardIsPassword = box?.Password ?? false;
+            _keyboardHint = _keyboardIsPassword
+                ? "密码"
+                : (DXControl.ActiveScene is LoginScene ? "账号" : (DXControl.ActiveScene is GameScene ? "聊天" : "输入"));
             _userWantsKeyboard = true;
             _keyboardPendingShow = true;
             _keyboardPendingText = box?.TextBox?.Text ?? string.Empty;
@@ -888,11 +913,19 @@ namespace ZirconIosApp
                 ProcessLongPress();
                 ProcessTouchQueue();
 
+                if (_userWantsKeyboard && !ReferenceEquals(_lastKeyboardScene, DXControl.ActiveScene))
+                {
+                    _lastInput = null;
+                    _inputActive = null;
+                    _lastKeyboardScene = DXControl.ActiveScene;
+                    DismissKeyboard();
+                }
+
                 DXTextBox active = DXTextBox.ActiveTextBox;
 
                 if (active != null)
                     _lastInput = active;
-                else if (DXControl.ActiveScene is LoginScene)
+                else if (_userWantsKeyboard && DXControl.ActiveScene is LoginScene)
                     active = _lastInput;
 
                 if (!ReferenceEquals(active, _inputActive))
@@ -903,6 +936,10 @@ namespace ZirconIosApp
                     if (active == null)
                         _userWantsKeyboard = false;
 
+                    _keyboardIsPassword = active?.Password ?? false;
+                    _keyboardHint = _keyboardIsPassword
+                        ? "密码"
+                        : (DXControl.ActiveScene is LoginScene ? "账号" : (DXControl.ActiveScene is GameScene ? "聊天" : "输入"));
                     _keyboardPendingShow = active != null && _userWantsKeyboard;
                     _keyboardPendingText = active?.TextBox?.Text ?? string.Empty;
                     _keyboardPendingAt = DateTime.UtcNow;
@@ -915,7 +952,7 @@ namespace ZirconIosApp
                         _keyboardPendingAt = DateTime.MinValue;
                         try
                         {
-                            KeyboardRequested?.Invoke(_keyboardPendingShow, _keyboardPendingText);
+                            KeyboardRequested?.Invoke(_keyboardPendingShow, _keyboardPendingText, _keyboardIsPassword, _keyboardHint);
                         }
                         catch (Exception e)
                         {
@@ -1000,7 +1037,7 @@ namespace ZirconIosApp
 
                 string mappedStr = _diagLastMapped.HasValue ? $"({_diagLastMapped.Value.X},{_diagLastMapped.Value.Y})" : "null";
                 string text =
-                    $"[v-ui1] scene={sceneSize.Width}x{sceneSize.Height} cli={clientSize.Width}x{clientSize.Height} bb={SurfaceWidth}x{SurfaceHeight} cr=({_diagLastContent.X},{_diagLastContent.Y},{_diagLastContent.Width}x{_diagLastContent.Height}) ns={_diagLastScale:F2}\n" +
+                    $"[v-kb1] scene={sceneSize.Width}x{sceneSize.Height} cli={clientSize.Width}x{clientSize.Height} bb={SurfaceWidth}x{SurfaceHeight} cr=({_diagLastContent.X},{_diagLastContent.Y},{_diagLastContent.Width}x{_diagLastContent.Height}) ns={_diagLastScale:F2}\n" +
                     $"{wbInfo}\n" +
                     $"T#{_diagTouchCount} a={_diagLastAction} px=({_diagLastPxX:F0},{_diagLastPxY:F0})->log={mappedStr} hit={_diagLastHit} foc={_diagLastFocus} clk=#{_diagClickCount}\n" +
                     $"ev={_diagLastEvent}";
@@ -1044,6 +1081,9 @@ namespace ZirconIosApp
                             RequestKeyboard(focusBox);
                             break;
                         }
+
+                        if (_userWantsKeyboard)
+                            DismissKeyboard();
 
                         if (hover is MapControl map)
                         {
