@@ -95,6 +95,7 @@ namespace ZirconIosApp
         private static DateTime _lastHudStatusAt = DateTime.MinValue;
         private static int _lastLoggedMagicCount = -1;
         private static int _pendingSkillPickerSlot;
+        private static int _uiScaleCycleRequested;
         private static (int Slot, int MagicIndex)? _pendingSkillBind;
         private static DateTime _dKeyCooldown = DateTime.MinValue;
         private static volatile bool _autoAttack;
@@ -114,6 +115,7 @@ namespace ZirconIosApp
         internal static event Action<bool> HudVisibilityChanged;
         internal static event Action<string, int, int, int, int, int> HudStatusChanged;
         internal static event Action<string[]> HudSkillLabelsChanged;
+        internal static event Action<string> HudScaleLabelChanged;
         internal static event Action<int, (int Index, string Name)[]> SkillPickerRequested;
         internal static event Action<string> DiagUpdated;
         internal static event Action<string> RuntimeErrorUpdated;
@@ -354,6 +356,7 @@ namespace ZirconIosApp
                 Config.ShowMagicBarFrames = false;
                 Config.ShadowOpacity = 0.2F;
                 Config.CacheDuration = TimeSpan.FromSeconds(30);
+                Config.UIScalePercent = IosLayoutMath.NormalizeIosUiScalePercent(Config.UIScalePercent);
 
                 if (Config.GameSize.Width <= 0 || Config.GameSize.Height <= 0)
                     Config.GameSize = IosLayoutMath.ComputeGameSize(SurfaceWidth, SurfaceHeight, VulkanHost.BottomInset,
@@ -867,6 +870,11 @@ namespace ZirconIosApp
             _hudOpenRequest = which;
         }
 
+        public static void RequestCycleUiScale()
+        {
+            Interlocked.Increment(ref _uiScaleCycleRequested);
+        }
+
         public static bool ToggleAutoAttack()
         {
             bool on = !Config.开始挂机;
@@ -1037,7 +1045,7 @@ namespace ZirconIosApp
 
                 string mappedStr = _diagLastMapped.HasValue ? $"({_diagLastMapped.Value.X},{_diagLastMapped.Value.Y})" : "null";
                 string text =
-                    $"[v-kb1] scene={sceneSize.Width}x{sceneSize.Height} cli={clientSize.Width}x{clientSize.Height} bb={SurfaceWidth}x{SurfaceHeight} cr=({_diagLastContent.X},{_diagLastContent.Y},{_diagLastContent.Width}x{_diagLastContent.Height}) ns={_diagLastScale:F2}\n" +
+                    $"[v-scale1] scene={sceneSize.Width}x{sceneSize.Height} cli={clientSize.Width}x{clientSize.Height} bb={SurfaceWidth}x{SurfaceHeight} cr=({_diagLastContent.X},{_diagLastContent.Y},{_diagLastContent.Width}x{_diagLastContent.Height}) ns={_diagLastScale:F2}\n" +
                     $"{wbInfo}\n" +
                     $"T#{_diagTouchCount} a={_diagLastAction} px=({_diagLastPxX:F0},{_diagLastPxY:F0})->log={mappedStr} hit={_diagLastHit} foc={_diagLastFocus} clk=#{_diagClickCount}\n" +
                     $"ev={_diagLastEvent}";
@@ -1073,7 +1081,11 @@ namespace ZirconIosApp
                             || hover.GetType() == typeof(DXControl)
                             || hover is DXAnimatedControl;
 
-                        DXTextBox focusBox = decoration ? DXTextBox.HitTestAt(new Point(x, y)) : null;
+                        Point hitPoint = new Point(x, y);
+                        if (DXControl.ActiveScene is GameScene hitGame && hitGame.UIScale > 1F)
+                            hitPoint = new Point((int)Math.Floor(x / hitGame.UIScale), (int)Math.Floor(y / hitGame.UIScale));
+
+                        DXTextBox focusBox = decoration ? DXTextBox.HitTestAt(hitPoint) : null;
                         if (focusBox != null)
                         {
                             focusBox.ForceFocus();
@@ -1205,6 +1217,8 @@ namespace ZirconIosApp
                     try
                     {
                         HudVisibilityChanged?.Invoke(inGame);
+                        if (inGame)
+                            HudScaleLabelChanged?.Invoke(IosLayoutMath.FormatUiScaleLabel(Config.UIScalePercent));
                     }
                     catch (Exception e)
                     {
@@ -1272,6 +1286,23 @@ namespace ZirconIosApp
                     }
                 }
 
+                if (Interlocked.Exchange(ref _uiScaleCycleRequested, 0) > 0)
+                {
+                    float previousScale = Math.Clamp(Config.UIScalePercent / 100F, 1F, 3F);
+                    Config.UIScalePercent = IosLayoutMath.NextIosUiScalePercent(Config.UIScalePercent);
+                    CEnvir.Target?.ApplyUIScale(previousScale);
+                    string label = IosLayoutMath.FormatUiScaleLabel(Config.UIScalePercent);
+                    Log($"ui scale -> {Config.UIScalePercent}% ({label})");
+                    try
+                    {
+                        HudScaleLabelChanged?.Invoke(label);
+                    }
+                    catch (Exception e)
+                    {
+                        IosLog.Write("hud scale push failed: " + e.Message);
+                    }
+                }
+
                 int open = _hudOpenRequest;
                 if (open != 0)
                 {
@@ -1308,6 +1339,7 @@ namespace ZirconIosApp
                     break;
                 case 3 when game.MenuBox != null:
                     game.MenuBox.Visible = !game.MenuBox.Visible;
+                    if (game.MenuBox.Visible) game.CenterWindow(game.MenuBox);
                     break;
                 case 4 when game.BigPatchBox != null:
                     game.BigPatchBox.Visible = !game.BigPatchBox.Visible;

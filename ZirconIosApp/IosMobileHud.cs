@@ -15,6 +15,7 @@ namespace ZirconIosApp
         private readonly IosVirtualJoystickView _joystick;
         private readonly IosActionButtonView _attackButton;
         private readonly IosActionButtonView _inventoryButton;
+        private readonly IosActionButtonView _scaleButton;
         private readonly IosActionButtonView _characterButton;
         private readonly IosActionButtonView _companionButton;
         private readonly IosActionButtonView _menuButton;
@@ -37,6 +38,9 @@ namespace ZirconIosApp
             _joystick = new IosVirtualJoystickView();
             _attackButton = new IosActionButtonView("攻", ToggleAutoAttack);
             _inventoryButton = new IosActionButtonView("包", () => IosHost.RequestOpen(1));
+            _scaleButton = new IosActionButtonView(
+                IosLayoutMath.FormatUiScaleLabel(IosLayoutMath.DefaultIosUiScalePercent),
+                IosHost.RequestCycleUiScale);
             _characterButton = new IosActionButtonView("人", () => IosHost.RequestOpen(2));
             _companionButton = new IosActionButtonView("宠", () => IosHost.RequestOpen(9));
             _menuButton = new IosActionButtonView("≡", () => IosHost.RequestOpen(3));
@@ -61,6 +65,7 @@ namespace ZirconIosApp
             AddSubview(_status);
             AddSubview(_attackButton);
             AddSubview(_inventoryButton);
+            AddSubview(_scaleButton);
             AddSubview(_characterButton);
             AddSubview(_companionButton);
             AddSubview(_menuButton);
@@ -100,6 +105,11 @@ namespace ZirconIosApp
 
             for (int i = 0; i < _skillButtons.Length && i < labels.Length; i++)
                 _skillButtons[i].SetTitle(labels[i]);
+        }
+
+        public void UpdateScaleLabel(string label)
+        {
+            _scaleButton?.SetTitle(string.IsNullOrEmpty(label) ? "1.75x" : label);
         }
 
         public void UpdateStatus(string name, int level, int hp, int hpMax, int mp, int mpMax)
@@ -152,11 +162,11 @@ namespace ZirconIosApp
             _inventoryButton.Frame = new CGRect(right - 2F * actionSize - gap, bottom - 3F * actionSize - 2F * gap, actionSize, actionSize);
 
             // Horizontal shortcut strip at the top edge, kept clear of the MiniMap corner.
-            float miniSize = 38F;
-            float miniGap = 6F;
+            float miniSize = 36F;
+            float miniGap = 5F;
             float topY = safeTop + 6F;
-            float stripRight = Math.Max(safeLeft + 260F, right - 122F);
-            IosActionButtonView[] topStrip = { _characterButton, _companionButton, _storeButton, _dMenuButton, _mapButton, _menuButton };
+            float stripRight = Math.Max(safeLeft + 290F, right - 140F);
+            IosActionButtonView[] topStrip = { _scaleButton, _characterButton, _companionButton, _storeButton, _dMenuButton, _mapButton, _menuButton };
             for (int i = 0; i < topStrip.Length; i++)
             {
                 float x = stripRight - (topStrip.Length - i) * miniSize - (topStrip.Length - 1 - i) * miniGap;
@@ -178,6 +188,7 @@ namespace ZirconIosApp
                 _status.Frame.Contains(point) ||
                 _attackButton.Frame.Contains(point) ||
                 _inventoryButton.Frame.Contains(point) ||
+                _scaleButton.Frame.Contains(point) ||
                 _characterButton.Frame.Contains(point) ||
                 _companionButton.Frame.Contains(point) ||
                 _menuButton.Frame.Contains(point) ||

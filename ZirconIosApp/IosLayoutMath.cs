@@ -18,6 +18,40 @@ namespace ZirconIosApp
         /// </summary>
         public const double MaxRenderScale = 1.5D;
 
+        /// <summary>
+        /// Default in-game UI scale percent (175% linear ≈ 3.06x area) so secondary
+        /// dialogs and text are readable on phone screens without immediately
+        /// overflowing the canvas.
+        /// </summary>
+        public const int DefaultIosUiScalePercent = 175;
+
+        public static readonly int[] IosUiScalePresets = { 150, 175, 200, 250 };
+
+        public static int NormalizeIosUiScalePercent(int percent)
+        {
+            if (percent <= 100)
+                return DefaultIosUiScalePercent;
+
+            return Math.Clamp(percent, 100, 300);
+        }
+
+        public static int NextIosUiScalePercent(int currentPercent)
+        {
+            for (int i = 0; i < IosUiScalePresets.Length; i++)
+            {
+                if (IosUiScalePresets[i] > currentPercent)
+                    return IosUiScalePresets[i];
+            }
+
+            return IosUiScalePresets[0];
+        }
+
+        public static string FormatUiScaleLabel(int percent)
+        {
+            double ratio = percent / 100D;
+            return ratio.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + "x";
+        }
+
         /// <summary>Returns the effective drawable/touch pixel scale.</summary>
         public static double ComputeRenderScale(double nativeScale)
         {

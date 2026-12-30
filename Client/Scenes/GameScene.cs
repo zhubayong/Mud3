@@ -52,6 +52,8 @@ namespace Client.Scenes
             Size newSize = UISize;
 
             NPCBox?.RefreshTextLayoutForScale();
+            LayoutTopRightWindows();
+            BigMapBox?.ApplyLayoutSize();
 
             foreach (DXControl control in Controls)
             {
@@ -1136,6 +1138,15 @@ namespace Client.Scenes
 
             // 之前为了避开「字形比测量值大约 1.5 倍、首列被裁」把整组 NPC 框右移了 20 像素。
             // 根因（文字纹理倍率与绘制反算倍率不一致）已修，这里恢复贴边布局，不再留空隙。
+#if IOS
+            NPCBox.Location = new Point(Math.Max(0, (uiSize.Width - NPCBox.Size.Width) / 2), 0);
+
+            NPCGoodsBox.Location = new Point(NPCBox.Location.X, Math.Min(Math.Max(0, uiSize.Height - NPCGoodsBox.Size.Height), NPCBox.Size.Height));
+
+            NPCRollBox.Location = new Point((uiSize.Width - NPCRollBox.Size.Width) / 2, (uiSize.Height - NPCRollBox.Size.Height) / 2);
+
+            NPCRepairBox.Location = new Point(NPCBox.Location.X, Math.Min(Math.Max(0, uiSize.Height - NPCRepairBox.Size.Height), NPCBox.Size.Height));
+#else
             const int npcInsetX = 0;
             NPCBox.Location = new Point(npcInsetX, 0);
 
@@ -1144,6 +1155,7 @@ namespace Client.Scenes
             NPCRollBox.Location = new Point((uiSize.Width - NPCRollBox.Size.Width) / 2, (uiSize.Height - NPCRollBox.Size.Height) / 2);
 
             NPCRepairBox.Location = new Point(npcInsetX, NPCBox.Size.Height);
+#endif
 
             LayoutTopRightWindows();
 
@@ -1206,7 +1218,7 @@ namespace Client.Scenes
         /// </summary>
         private void LayoutTopRightWindows()
         {
-            Size uiSize = Size;
+            Size uiSize = UISize;
 
             if (MiniMapBox != null && !MiniMapBox.IsDisposed)
                 MiniMapBox.Location = new Point(uiSize.Width - MiniMapBox.Size.Width, 0);
@@ -1229,8 +1241,8 @@ namespace Client.Scenes
                 if (control == MapControl || control.AllowDragOut) continue;
 
                 control.Location = new Point(
-                    Math.Clamp(control.Location.X, Math.Min(0, bounds.Width - control.Size.Width), Math.Max(0, bounds.Width - control.Size.Width)),
-                    Math.Clamp(control.Location.Y, Math.Min(0, bounds.Height - control.Size.Height), Math.Max(0, bounds.Height - control.Size.Height)));
+                    Math.Clamp(control.Location.X, 0, Math.Max(0, bounds.Width - control.Size.Width)),
+                    Math.Clamp(control.Location.Y, 0, Math.Max(0, bounds.Height - control.Size.Height)));
             }
         }
 

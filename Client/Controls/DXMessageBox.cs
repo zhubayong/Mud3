@@ -1,5 +1,6 @@
 ﻿using Client.Envir;
 using Client.UserModels;
+using System;
 using System.Drawing;
 using System.Windows.Forms;
 
@@ -20,7 +21,12 @@ namespace Client.Controls
 
 
             if (Parent != null)
-                Location = new Point((Parent.DisplayArea.Width - DisplayArea.Width) / 2, (Parent.DisplayArea.Height - DisplayArea.Height) / 2);
+            {
+                Size container = Parent == ActiveScene ? SceneLayoutSize : Parent.DisplayArea.Size;
+                Location = new Point(
+                    Math.Max(0, (container.Width - DisplayArea.Width) / 2),
+                    Math.Max(0, (container.Height - DisplayArea.Height) / 2));
+            }
 
             if (Label != null)
                 Label.Location = ClientArea.Location;
@@ -41,7 +47,10 @@ namespace Client.Controls
 
             if (Parent == null) return;
 
-            Location = new Point((Parent.DisplayArea.Width - DisplayArea.Width) / 2, (Parent.DisplayArea.Height - DisplayArea.Height) / 2);
+            Size container = Parent == ActiveScene ? SceneLayoutSize : Parent.DisplayArea.Size;
+            Location = new Point(
+                Math.Max(0, (container.Width - DisplayArea.Width) / 2),
+                Math.Max(0, (container.Height - DisplayArea.Height) / 2));
         }
         public override void OnIsVisibleChanged(bool oValue, bool nValue)
         {
@@ -205,7 +214,12 @@ namespace Client.Controls
             base.ResolutionChanged();
 
             if (Parent != null)
-                Location = new Point((Parent.DisplayArea.Width - DisplayArea.Width) / 2, (Parent.DisplayArea.Height - DisplayArea.Height) / 2);
+            {
+                Size container = Parent == ActiveScene ? SceneLayoutSize : Parent.DisplayArea.Size;
+                Location = new Point(
+                    Math.Max(0, (container.Width - DisplayArea.Width) / 2),
+                    Math.Max(0, (container.Height - DisplayArea.Height) / 2));
+            }
         }
         #endregion
 
