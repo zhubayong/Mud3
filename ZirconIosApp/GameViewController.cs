@@ -57,7 +57,7 @@ namespace ZirconIosApp
 
             _diagLabel = new UILabel
             {
-                Text = "[v-scale1] starting...",
+                Text = "[v-hud2] starting...",
                 TextColor = UIColor.FromRGB(180, 255, 180),
                 BackgroundColor = UIColor.FromRGBA(0, 0, 0, 175),
                 Font = UIFont.FromName("Menlo", 10F) ?? UIFont.SystemFontOfSize(10F),
@@ -208,6 +208,7 @@ namespace ZirconIosApp
             IosHost.HudStatusChanged += OnHudStatusChanged;
             IosHost.HudSkillLabelsChanged += OnHudSkillLabelsChanged;
             IosHost.HudScaleLabelChanged += OnHudScaleLabelChanged;
+            IosHost.HudAutoAttackChanged += OnHudAutoAttackChanged;
             IosHost.SkillPickerRequested += OnSkillPickerRequested;
             IosHost.DiagUpdated += OnDiagUpdated;
             IosHost.RuntimeErrorUpdated += OnRuntimeErrorUpdated;
@@ -497,6 +498,14 @@ namespace ZirconIosApp
             UIApplication.SharedApplication.BeginInvokeOnMainThread(() =>
             {
                 _hud?.UpdateScaleLabel(label);
+            });
+        }
+
+        private void OnHudAutoAttackChanged(bool active)
+        {
+            UIApplication.SharedApplication.BeginInvokeOnMainThread(() =>
+            {
+                _hud?.SetAutoAttackActive(active);
             });
         }
 

@@ -89,7 +89,13 @@ namespace ZirconIosApp
 
         private static int _hudMoveDirection = -1;
         private static bool _hudMoveRun;
+        private static int _activeMoveSource;
         private static int _hudOpenRequest;
+        private static int _mountToggleRequested;
+        private static int _pickUpRequested;
+        private static int _cycleTargetRequested;
+        private static int _basicAttackRequested;
+        private static DateTime _lastPickUpAt = DateTime.MinValue;
         private static bool _hudInGame;
         private static int _slideSide;
         private static DateTime _lastHudStatusAt = DateTime.MinValue;
@@ -116,6 +122,7 @@ namespace ZirconIosApp
         internal static event Action<string, int, int, int, int, int> HudStatusChanged;
         internal static event Action<string[]> HudSkillLabelsChanged;
         internal static event Action<string> HudScaleLabelChanged;
+        internal static event Action<bool> HudAutoAttackChanged;
         internal static event Action<int, (int Index, string Name)[]> SkillPickerRequested;
         internal static event Action<string> DiagUpdated;
         internal static event Action<string> RuntimeErrorUpdated;
@@ -837,11 +844,30 @@ namespace ZirconIosApp
 
         public static void SetMoveDirection(int direction)
         {
-            _hudMoveDirection = direction < 0 || direction > 7 ? -1 : direction;
+            SetMoveInput(0, direction, _hudMoveRun);
         }
 
         public static void SetMoveRunning(bool running)
         {
+            _hudMoveRun = running;
+        }
+
+        public static void SetMoveInput(int sourceId, int direction, bool running)
+        {
+            int normalized = direction < 0 || direction > 7 ? -1 : direction;
+            if (normalized < 0)
+            {
+                if (_activeMoveSource == sourceId)
+                {
+                    _activeMoveSource = 0;
+                    _hudMoveDirection = -1;
+                    _hudMoveRun = false;
+                }
+                return;
+            }
+
+            _activeMoveSource = sourceId;
+            _hudMoveDirection = normalized;
             _hudMoveRun = running;
         }
 
@@ -853,16 +879,36 @@ namespace ZirconIosApp
 
         public static void RequestSkillPicker(int slot)
         {
-            if (slot >= 1 && slot <= 4)
+            if (slot >= 1 && slot <= 8)
                 Interlocked.Exchange(ref _pendingSkillPickerSlot, slot);
         }
 
         public static void BindHudSkill(int slot, int magicInfoIndex)
         {
-            if (slot < 1 || slot > 4)
+            if (slot < 1 || slot > 8)
                 return;
 
             _pendingSkillBind = (slot, magicInfoIndex);
+        }
+
+        public static void RequestMountToggle()
+        {
+            Interlocked.Increment(ref _mountToggleRequested);
+        }
+
+        public static void RequestPickUp()
+        {
+            Interlocked.Increment(ref _pickUpRequested);
+        }
+
+        public static void RequestCycleTarget()
+        {
+            Interlocked.Increment(ref _cycleTargetRequested);
+        }
+
+        public static void RequestBasicAttack()
+        {
+            Interlocked.Increment(ref _basicAttackRequested);
         }
 
         public static void RequestOpen(int which)
@@ -892,6 +938,14 @@ namespace ZirconIosApp
 
                 _autoAttack = on;
                 Log("auto hunt " + (on ? "on" : "off"));
+                try
+                {
+                    HudAutoAttackChanged?.Invoke(on);
+                }
+                catch (Exception ex)
+                {
+                    IosLog.Write("hud auto-attack push failed: " + ex.Message);
+                }
             }
             catch (Exception e)
             {
@@ -1045,7 +1099,7 @@ namespace ZirconIosApp
 
                 string mappedStr = _diagLastMapped.HasValue ? $"({_diagLastMapped.Value.X},{_diagLastMapped.Value.Y})" : "null";
                 string text =
-                    $"[v-scale1] scene={sceneSize.Width}x{sceneSize.Height} cli={clientSize.Width}x{clientSize.Height} bb={SurfaceWidth}x{SurfaceHeight} cr=({_diagLastContent.X},{_diagLastContent.Y},{_diagLastContent.Width}x{_diagLastContent.Height}) ns={_diagLastScale:F2}\n" +
+                    $"[v-hud2] scene={sceneSize.Width}x{sceneSize.Height} cli={clientSize.Width}x{clientSize.Height} bb={SurfaceWidth}x{SurfaceHeight} cr=({_diagLastContent.X},{_diagLastContent.Y},{_diagLastContent.Width}x{_diagLastContent.Height}) ns={_diagLastScale:F2}\n" +
                     $"{wbInfo}\n" +
                     $"T#{_diagTouchCount} a={_diagLastAction} px=({_diagLastPxX:F0},{_diagLastPxY:F0})->log={mappedStr} hit={_diagLastHit} foc={_diagLastFocus} clk=#{_diagClickCount}\n" +
                     $"ev={_diagLastEvent}";
@@ -1230,8 +1284,13 @@ namespace ZirconIosApp
                 {
                     _hudMoveDirection = -1;
                     _hudMoveRun = false;
+                    _activeMoveSource = 0;
                     _pendingSkillPickerSlot = 0;
                     _pendingSkillBind = null;
+                    _mountToggleRequested = 0;
+                    _pickUpRequested = 0;
+                    _cycleTargetRequested = 0;
+                    _basicAttackRequested = 0;
                     DisplaySpellQueue();
                     _hudOpenRequest = 0;
                     return;
@@ -1310,6 +1369,7 @@ namespace ZirconIosApp
                     HandleOpenRequest(game, open);
                 }
 
+                ProcessHudCombatRequests(game);
                 ProcessPendingSkillConfig(game);
                 DisplaySpellQueue();
 
@@ -1394,6 +1454,191 @@ namespace ZirconIosApp
                         game.CenterWindow(game.MagicBox);
                     }
                     break;
+                case 12 when game.QuestBox != null:
+                    game.QuestBox.Visible = !game.QuestBox.Visible;
+                    if (game.QuestBox.Visible)
+                    {
+                        game.QuestBox.BringToFront();
+                        game.CenterWindow(game.QuestBox);
+                    }
+                    break;
+                case 13 when game.CommunicationBox != null:
+                    game.CommunicationBox.Visible = !game.CommunicationBox.Visible;
+                    if (game.CommunicationBox.Visible)
+                    {
+                        game.CommunicationBox.BringToFront();
+                        game.CenterWindow(game.CommunicationBox);
+                    }
+                    break;
+                case 14 when game.GroupBox != null:
+                    game.GroupBox.Visible = !game.GroupBox.Visible;
+                    if (game.GroupBox.Visible)
+                    {
+                        game.GroupBox.BringToFront();
+                        game.CenterWindow(game.GroupBox);
+                    }
+                    break;
+                case 15 when game.GuildBox != null:
+                    game.GuildBox.Visible = !game.GuildBox.Visible;
+                    if (game.GuildBox.Visible)
+                    {
+                        game.GuildBox.BringToFront();
+                        game.CenterWindow(game.GuildBox);
+                    }
+                    break;
+                case 16 when game.RankingBox != null:
+                    game.RankingBox.Visible = !game.RankingBox.Visible;
+                    if (game.RankingBox.Visible)
+                    {
+                        game.RankingBox.BringToFront();
+                        game.CenterWindow(game.RankingBox);
+                    }
+                    break;
+                case 17 when game.ConfigBox != null:
+                    game.ConfigBox.Visible = !game.ConfigBox.Visible;
+                    if (game.ConfigBox.Visible)
+                    {
+                        game.ConfigBox.BringToFront();
+                        game.CenterWindow(game.ConfigBox);
+                    }
+                    break;
+            }
+        }
+
+        private static void ProcessHudCombatRequests(GameScene game)
+        {
+            UserObject user = MapObject.User;
+
+            if (Interlocked.Exchange(ref _mountToggleRequested, 0) > 0)
+            {
+                if (!game.Observer && user != null && !user.Dead &&
+                    CEnvir.Now >= user.NextActionTime && user.ActionQueue.Count == 0 &&
+                    CEnvir.Now >= user.ServerTime)
+                {
+                    user.ServerTime = CEnvir.Now.AddSeconds(5);
+                    CEnvir.Enqueue(new C.Mount());
+                }
+            }
+
+            if (Interlocked.Exchange(ref _pickUpRequested, 0) > 0)
+            {
+                if (!game.Observer && user != null && !user.Dead &&
+                    (CEnvir.Now - _lastPickUpAt).TotalMilliseconds >= 250)
+                {
+                    _lastPickUpAt = CEnvir.Now;
+                    CEnvir.Enqueue(new C.PickUp());
+                }
+            }
+
+            if (Interlocked.Exchange(ref _cycleTargetRequested, 0) > 0)
+                CycleNearestMonsterTarget(game, user);
+
+            if (Interlocked.Exchange(ref _basicAttackRequested, 0) > 0)
+                ExecuteBasicAttack(game, user);
+        }
+
+        private static List<MonsterObject> GetNearbyAliveMonsters(GameScene game, UserObject user, int maxDistance)
+        {
+            List<MonsterObject> list = new List<MonsterObject>();
+            if (game?.MapControl?.Objects == null || user == null)
+                return list;
+
+            foreach (MapObject ob in game.MapControl.Objects)
+            {
+                if (ob is not MonsterObject mob || mob.Dead || mob.CompanionObject != null)
+                    continue;
+                if (Functions.Distance(user.CurrentLocation, mob.CurrentLocation) > maxDistance)
+                    continue;
+                list.Add(mob);
+            }
+
+            list.Sort((a, b) =>
+            {
+                int da = Functions.Distance(user.CurrentLocation, a.CurrentLocation);
+                int db = Functions.Distance(user.CurrentLocation, b.CurrentLocation);
+                int cmp = da.CompareTo(db);
+                return cmp != 0 ? cmp : a.ObjectID.CompareTo(b.ObjectID);
+            });
+            return list;
+        }
+
+        private static void CycleNearestMonsterTarget(GameScene game, UserObject user)
+        {
+            if (game.Observer || user == null)
+                return;
+
+            List<MonsterObject> candidates = GetNearbyAliveMonsters(game, user, 12);
+            if (candidates.Count == 0)
+                return;
+
+            int currentIdx = -1;
+            if (game.FocusObject is MonsterObject current)
+            {
+                for (int i = 0; i < candidates.Count; i++)
+                {
+                    if (candidates[i].ObjectID == current.ObjectID)
+                    {
+                        currentIdx = i;
+                        break;
+                    }
+                }
+            }
+
+            MonsterObject next = candidates[(currentIdx + 1) % candidates.Count];
+            game.FocusObject = next;
+            MapObject.TargetObject = next;
+        }
+
+        private static void ExecuteBasicAttack(GameScene game, UserObject user)
+        {
+            if (game.Observer || user == null || user.Dead)
+                return;
+
+            MonsterObject target = null;
+            if (game.FocusObject is MonsterObject focus && !focus.Dead && focus.CompanionObject == null &&
+                Functions.Distance(user.CurrentLocation, focus.CurrentLocation) <= 12)
+            {
+                target = focus;
+            }
+            else if (MapObject.TargetObject is MonsterObject tgt && !tgt.Dead && tgt.CompanionObject == null &&
+                     Functions.Distance(user.CurrentLocation, tgt.CurrentLocation) <= 12)
+            {
+                target = tgt;
+            }
+            else
+            {
+                List<MonsterObject> candidates = GetNearbyAliveMonsters(game, user, 12);
+                if (candidates.Count > 0)
+                    target = candidates[0];
+            }
+
+            if (target == null)
+                return;
+
+            game.FocusObject = target;
+            MapObject.TargetObject = target;
+
+            MirDirection dir = Functions.DirectionFromPoint(user.CurrentLocation, target.CurrentLocation);
+            int distance = Functions.Distance(user.CurrentLocation, target.CurrentLocation);
+
+            if (distance <= 1)
+            {
+                if (user.Horse != HorseType.None)
+                {
+                    if (CEnvir.Now >= user.NextActionTime && user.ActionQueue.Count == 0 && CEnvir.Now >= user.ServerTime)
+                    {
+                        user.ServerTime = CEnvir.Now.AddSeconds(3);
+                        CEnvir.Enqueue(new C.Mount());
+                    }
+                    return;
+                }
+
+                if (CEnvir.Now > user.AttackTime)
+                    user.AttemptAction(new ObjectAction(MirAction.Attack, dir, user.CurrentLocation, 0, MagicType.None, Element.None));
+            }
+            else
+            {
+                TryStep(game, user, dir, true);
             }
         }
 
@@ -1454,14 +1699,14 @@ namespace ZirconIosApp
             }
 
             int pickSlot = Interlocked.Exchange(ref _pendingSkillPickerSlot, 0);
-            if (pickSlot >= 1 && pickSlot <= 4)
+            if (pickSlot >= 1 && pickSlot <= 8)
                 OpenSkillPicker(pickSlot);
         }
 
         private static void ApplySkillBind(GameScene game, int slot, int magicInfoIndex)
         {
             UserObject user = MapObject.User;
-            if (user == null || slot < 1 || slot > 4)
+            if (user == null || slot < 1 || slot > 8)
                 return;
 
             SpellKey targetKey = (SpellKey)slot;
@@ -1535,12 +1780,12 @@ namespace ZirconIosApp
 
         private static void PushHudSkillLabels(UserObject user)
         {
-            string[] labels = { "技1", "技2", "技3", "技4" };
+            string[] labels = { "技1", "技2", "技3", "技4", "技5", "技6", "技7", "技8" };
             int spellSet = GameScene.Game?.MagicBarBox?.SpellSet ?? 1;
 
             if (user?.Magics != null)
             {
-                for (int slot = 1; slot <= 4; slot++)
+                for (int slot = 1; slot <= 8; slot++)
                 {
                     SpellKey key = (SpellKey)slot;
                     ClientUserMagic bound = FindMagicByKey(user, key, spellSet);
@@ -1627,7 +1872,7 @@ namespace ZirconIosApp
             }
 
             // No skill bound to this slot yet: open the picker so tapping never feels dead.
-            if (slot >= 1 && slot <= 4)
+            if (slot >= 1 && slot <= 8)
             {
                 OpenSkillPicker(slot);
                 return false;

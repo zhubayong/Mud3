@@ -89,11 +89,12 @@ namespace Zircon.IosCore.Tests
             CheckEqual("ui_scale_norm_0", 175, IosLayoutMath.NormalizeIosUiScalePercent(0));
             CheckEqual("ui_scale_norm_200", 200, IosLayoutMath.NormalizeIosUiScalePercent(200));
             CheckEqual("ui_scale_norm_400", 300, IosLayoutMath.NormalizeIosUiScalePercent(400));
+            CheckEqual("ui_scale_next_100", 150, IosLayoutMath.NextIosUiScalePercent(100));
             CheckEqual("ui_scale_next_150", 175, IosLayoutMath.NextIosUiScalePercent(150));
             CheckEqual("ui_scale_next_175", 200, IosLayoutMath.NextIosUiScalePercent(175));
-            CheckEqual("ui_scale_next_200", 250, IosLayoutMath.NextIosUiScalePercent(200));
-            CheckEqual("ui_scale_next_250", 150, IosLayoutMath.NextIosUiScalePercent(250));
-            CheckEqual("ui_scale_next_100", 150, IosLayoutMath.NextIosUiScalePercent(100));
+            CheckEqual("ui_scale_next_200", 100, IosLayoutMath.NextIosUiScalePercent(200));
+            CheckEqual("ui_scale_next_250", 100, IosLayoutMath.NextIosUiScalePercent(250));
+            CheckEqual("ui_scale_label_100", "1x", IosLayoutMath.FormatUiScaleLabel(100));
             CheckEqual("ui_scale_label_175", "1.75x", IosLayoutMath.FormatUiScaleLabel(175));
             CheckEqual("ui_scale_label_200", "2x", IosLayoutMath.FormatUiScaleLabel(200));
             CheckEqual("ui_scale_label_150", "1.5x", IosLayoutMath.FormatUiScaleLabel(150));

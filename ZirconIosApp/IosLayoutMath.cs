@@ -25,7 +25,7 @@ namespace ZirconIosApp
         /// </summary>
         public const int DefaultIosUiScalePercent = 175;
 
-        public static readonly int[] IosUiScalePresets = { 150, 175, 200, 250 };
+        public static readonly int[] IosUiScalePresets = { 100, 150, 175, 200 };
 
         public static int NormalizeIosUiScalePercent(int percent)
         {

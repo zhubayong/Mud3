@@ -442,7 +442,15 @@ namespace Client.Scenes.Views
 
             if (links.Count > 0)
             {
-                CEnvir.Enqueue(new C.NPCSell { Links = links });
+                DXMessageBox box = new DXMessageBox(
+                    "此操作会卖掉所有选择物品（未选择包裹内任何物品将出售所有物品）",
+                    "出售确认",
+                    DXMessageBoxButtons.YesNo);
+
+                box.YesButton.MouseClick += (o1, e1) =>
+                {
+                    CEnvir.Enqueue(new C.NPCSell { Links = links });
+                };
             }
         }
 
